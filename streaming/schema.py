@@ -63,5 +63,16 @@ def decode(raw: DataFrame, keep_kafka_meta: bool = False) -> DataFrame:
     if keep_kafka_meta:
         cols += [F.col("kafka_partition"), F.col("kafka_offset"), F.col("kafka_time")]
     events = parsed.select(*cols).where(F.col("event_id").isNotNull() & F.col("timestamp").isNotNull())
-    return events.withColumn("event_time", (F.col("timestamp") / 1000).cast("timestamp"))
+    return with_event_time(events)
+
+
+def with_event_time(events: DataFrame) -> DataFrame:
+    return events.withColumn("event_time", F.timestamp_millis(F.col("timestamp")))
+
+
+def partition_columns(events: DataFrame) -> DataFrame:
+    """HDFS layout: date=yyyy-MM-dd/hour=H (UTC, from event time)."""
+    return events.withColumn("date", F.date_format("event_time", "yyyy-MM-dd")).withColumn(
+        "hour", F.hour("event_time")
+    )
 

@@ -10,9 +10,8 @@ import logging
 import os
 
 from pyspark.sql import SparkSession
-from pyspark.sql import functions as F
 
-from streaming.schema import TOPIC, decode, read_kafka
+from streaming.schema import TOPIC, decode, partition_columns, read_kafka
 
 HDFS = os.environ.get("HDFS_URL", "hdfs://namenode:8020")
 
@@ -35,10 +34,7 @@ def main() -> None:
     spark.conf.set("spark.sql.session.timeZone", "UTC")
 
     raw = read_kafka(spark, args.bootstrap, args.topic, args.starting_offsets)
-    events = decode(raw, keep_kafka_meta=True)
-    events = events.withColumn("date", F.date_format("event_time", "yyyy-MM-dd")).withColumn(
-        "hour", F.hour("event_time")
-    )
+    events = partition_columns(decode(raw, keep_kafka_meta=True))
     query = (
         events.writeStream.format("parquet")
         .option("path", args.output)
