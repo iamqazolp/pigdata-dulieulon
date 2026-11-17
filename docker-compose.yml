@@ -9,6 +9,15 @@ x-ingest: &ingest
     kafka:
       condition: service_healthy
 
+x-spark: &spark
+  build:
+    context: .
+    dockerfile: deploy/spark/Dockerfile
+  image: pigdata-spark
+  environment:
+    KAFKA_BOOTSTRAP: kafka:29092
+    HDFS_URL: hdfs://namenode:8020
+
 services:
   kafka:
     image: apache/kafka:4.3.1
@@ -93,7 +102,7 @@ services:
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
-      ES_JAVA_OPTS: -Xms1g -Xmx1g
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
     volumes:
       - es-data:/usr/share/elasticsearch/data
     healthcheck:
@@ -101,6 +110,33 @@ services:
       interval: 10s
       timeout: 10s
       retries: 30
+
+  spark-master:
+    <<: *spark
+    command: ["spark-class", "org.apache.spark.deploy.master.Master"]
+    ports:
+      - "8080:8080"
+
+  spark-worker:
+    <<: *spark
+    command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
+    environment:
+      SPARK_WORKER_CORES: 4
+      SPARK_WORKER_MEMORY: 3g
+    depends_on:
+      - spark-master
+
+  hdfs-sink:
+    <<: *spark
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+      namenode:
+        condition: service_healthy
+      spark-worker:
+        condition: service_started
+    command: ["spark-submit", "--conf", "spark.cores.max=1", "/app/batch/hdfs_sink.py"]
 
 volumes:
   hdfs-name:

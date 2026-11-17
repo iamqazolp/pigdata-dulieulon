@@ -4,3 +4,6 @@ data
 tests
 **/__pycache__
 *.pdf
+.jj
+.local-notes
+*.html

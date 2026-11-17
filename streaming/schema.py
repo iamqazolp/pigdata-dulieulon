@@ -1,0 +1,67 @@
+"""Spark-side view of the unified Event schema (see ingestion/schema.py)."""
+
+from __future__ import annotations
+
+from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import functions as F
+from pyspark.sql.types import (
+    BooleanType,
+    DoubleType,
+    LongType,
+    StringType,
+    StructField,
+    StructType,
+)
+
+TOPIC = "transactions"
+
+EVENT_SCHEMA = StructType(
+    [
+        StructField("event_id", StringType(), False),
+        StructField("timestamp", LongType(), False),
+        StructField("source", StringType(), False),
+        StructField("sender", StringType(), False),
+        StructField("receiver", StringType(), False),
+        StructField("amount", DoubleType(), False),
+        StructField("price", DoubleType(), True),
+        StructField("type", StringType(), False),
+        StructField("is_injected", BooleanType(), False),
+        StructField("fraud_pattern", StringType(), True),
+    ]
+)
+EVENT_COLUMNS = [f.name for f in EVENT_SCHEMA.fields]
+
+
+def read_kafka(
+    spark: SparkSession,
+    bootstrap: str,
+    topic: str = TOPIC,
+    starting_offsets: str = "earliest",
+    max_offsets_per_trigger: int | None = None,
+) -> DataFrame:
+    reader = (
+        spark.readStream.format("kafka")
+        .option("kafka.bootstrap.servers", bootstrap)
+        .option("subscribe", topic)
+        .option("startingOffsets", starting_offsets)
+        .option("failOnDataLoss", "false")
+    )
+    if max_offsets_per_trigger:
+        reader = reader.option("maxOffsetsPerTrigger", str(max_offsets_per_trigger))
+    return reader.load()
+
+
+def decode(raw: DataFrame, keep_kafka_meta: bool = False) -> DataFrame:
+    """Parse Kafka JSON values into typed Event columns plus `event_time`."""
+    parsed = raw.select(
+        F.from_json(F.col("value").cast("string"), EVENT_SCHEMA).alias("e"),
+        F.col("partition").alias("kafka_partition"),
+        F.col("offset").alias("kafka_offset"),
+        F.col("timestamp").alias("kafka_time"),
+    )
+    cols = [F.col(f"e.{c}").alias(c) for c in EVENT_COLUMNS]
+    if keep_kafka_meta:
+        cols += [F.col("kafka_partition"), F.col("kafka_offset"), F.col("kafka_time")]
+    events = parsed.select(*cols).where(F.col("event_id").isNotNull() & F.col("timestamp").isNotNull())
+    return events.withColumn("event_time", (F.col("timestamp") / 1000).cast("timestamp"))
+
