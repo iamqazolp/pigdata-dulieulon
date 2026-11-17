@@ -1,3 +1,14 @@
+x-ingest: &ingest
+  build:
+    context: .
+    dockerfile: ingestion/Dockerfile
+  environment:
+    KAFKA_BOOTSTRAP: kafka:29092
+  restart: unless-stopped
+  depends_on:
+    kafka:
+      condition: service_healthy
+
 services:
   kafka:
     image: apache/kafka:4.3.1
@@ -35,37 +46,63 @@ services:
         condition: service_healthy
 
   ingest-binance:
-    build:
-      context: .
-      dockerfile: ingestion/Dockerfile
+    <<: *ingest
     command: ["--source", "binance"]
-    environment:
-      KAFKA_BOOTSTRAP: kafka:29092
-    restart: unless-stopped
-    depends_on:
-      kafka:
-        condition: service_healthy
 
   ingest-blockchain:
-    build:
-      context: .
-      dockerfile: ingestion/Dockerfile
+    <<: *ingest
     command: ["--source", "blockchain"]
-    environment:
-      KAFKA_BOOTSTRAP: kafka:29092
-    restart: unless-stopped
-    depends_on:
-      kafka:
-        condition: service_healthy
 
   ingest-injector:
-    build:
-      context: .
-      dockerfile: ingestion/Dockerfile
+    <<: *ingest
     command: ["--source", "injector", "--rate", "4"]
+
+  namenode:
+    image: apache/hadoop:3.4.3
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    user: root
+    ports:
+      - "9870:9870"
+    env_file: deploy/hadoop.env
+    volumes:
+      - hdfs-name:/tmp/hadoop/dfs
     environment:
-      KAFKA_BOOTSTRAP: kafka:29092
-    restart: unless-stopped
+      ENSURE_NAMENODE_DIR: /tmp/hadoop/dfs/name
+    healthcheck:
+      test: ["CMD-SHELL", "hdfs dfsadmin -safemode get | grep -q OFF"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  datanode:
+    image: apache/hadoop:3.4.3
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    user: root
+    env_file: deploy/hadoop.env
+    volumes:
+      - hdfs-data:/tmp/hadoop/dfs
     depends_on:
-      kafka:
-        condition: service_healthy
+      - namenode
+
+  elasticsearch:
+    image: elasticsearch:8.19.25
+    ports:
+      - "9200:9200"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health | grep -qv '\"status\":\"red\"'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+volumes:
+  hdfs-name:
+  hdfs-data:
+  es-data:
