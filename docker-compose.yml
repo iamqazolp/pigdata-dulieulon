@@ -18,6 +18,17 @@ x-spark: &spark
     KAFKA_BOOTSTRAP: kafka:29092
     HDFS_URL: hdfs://namenode:8020
 
+x-spark-job: &spark-job
+  <<: *spark
+  restart: unless-stopped
+  depends_on:
+    kafka:
+      condition: service_healthy
+    namenode:
+      condition: service_healthy
+    spark-worker:
+      condition: service_started
+
 services:
   kafka:
     image: apache/kafka:4.3.1
@@ -127,16 +138,12 @@ services:
       - spark-master
 
   hdfs-sink:
-    <<: *spark
-    restart: unless-stopped
-    depends_on:
-      kafka:
-        condition: service_healthy
-      namenode:
-        condition: service_healthy
-      spark-worker:
-        condition: service_started
+    <<: *spark-job
     command: ["spark-submit", "--conf", "spark.cores.max=1", "/app/batch/hdfs_sink.py"]
+
+  batch-layer:
+    <<: *spark-job
+    command: ["spark-submit", "--conf", "spark.cores.max=1", "/app/batch/run.py", "--hours", "24", "--every", "3600"]
 
 volumes:
   hdfs-name:

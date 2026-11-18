@@ -1,0 +1,78 @@
+"""Batch layer entrypoint: hourly recompute of traffic volume and amount thresholds.
+
+    spark-submit batch/run.py --hours 24 --every 3600
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import time
+
+from pyspark.sql import SparkSession
+
+from batch.jobs import HOUR_MS, fit_thresholds, hourly_volume, load_events
+
+HDFS = os.environ.get("HDFS_URL", "hdfs://namenode:8020")
+
+log = logging.getLogger("batch")
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="batch")
+    p.add_argument("--events", default=f"{HDFS}/pigdata/events")
+    p.add_argument("--thresholds-history", default=f"{HDFS}/pigdata/thresholds")
+    p.add_argument("--batch-view", default=f"{HDFS}/pigdata/batch_view")
+    p.add_argument("--hours", type=float, default=24.0, help="lookback window")
+    p.add_argument("--quantile", type=float, default=0.995)
+    p.add_argument("--min-samples", type=int, default=200)
+    p.add_argument("--every", type=float, default=0, help="seconds between runs; 0 runs once")
+    return p.parse_args()
+
+
+def run_once(spark: SparkSession, args: argparse.Namespace) -> None:
+    run_at = int(time.time() * 1000)
+    since = run_at - int(args.hours * HOUR_MS)
+    try:
+        events = load_events(spark, args.events, since, run_at).cache()
+    except Exception as exc:  # no archive yet
+        if "PATH_NOT_FOUND" in str(exc) or "UNABLE_TO_INFER_SCHEMA" in str(exc):
+            log.warning("no events under %s yet", args.events)
+            return
+        raise
+    n = events.count()
+    if n == 0:
+        log.warning("no events in the last %.1fh", args.hours)
+        events.unpersist()
+        return
+
+    thresholds = fit_thresholds(events, args.quantile, args.min_samples)
+    window = {"run_at": run_at, "from_ms": since, "to_ms": run_at}
+    docs = [{**d, **window} for d in hourly_volume(events)]
+    spark.createDataFrame(docs).write.mode("append").json(args.batch_view)
+
+    threshold_docs = [{**t, "run_at": run_at} for t in thresholds]
+    if threshold_docs:
+        spark.createDataFrame(threshold_docs).write.mode("append").parquet(args.thresholds_history)
+
+    log.info("batch run: %d events, %d volume rows, %d thresholds fitted", n, len(docs), len(thresholds))
+    events.unpersist()
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    args = parse_args()
+    spark = SparkSession.builder.appName("pigdata-batch").getOrCreate()
+    spark.conf.set("spark.sql.session.timeZone", "UTC")
+    while True:
+        started = time.monotonic()
+        run_once(spark, args)
+        if not args.every:
+            break
+        time.sleep(max(0.0, args.every - (time.monotonic() - started)))
+    spark.stop()
+
+
+if __name__ == "__main__":
+    main()

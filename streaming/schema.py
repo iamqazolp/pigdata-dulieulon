@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import (
     BooleanType,
@@ -76,3 +76,15 @@ def partition_columns(events: DataFrame) -> DataFrame:
         "hour", F.hour("event_time")
     )
 
+
+def asset_expr() -> Column:
+    """Key that amount thresholds are fitted on: the trading pair for trades, the chain otherwise."""
+    return (
+        F.when(F.col("price").isNotNull(), F.col("sender"))
+        .when(F.col("source") == "paysim", F.lit("PAYSIM"))
+        .otherwise(F.lit("BTC"))
+    )
+
+
+def enrich(events: DataFrame) -> DataFrame:
+    return events.withColumn("asset", asset_expr())
