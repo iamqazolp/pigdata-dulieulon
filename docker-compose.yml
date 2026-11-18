@@ -17,6 +17,7 @@ x-spark: &spark
   environment:
     KAFKA_BOOTSTRAP: kafka:29092
     HDFS_URL: hdfs://namenode:8020
+    ES_URL: http://elasticsearch:9200
 
 x-spark-job: &spark-job
   <<: *spark
@@ -25,6 +26,8 @@ x-spark-job: &spark-job
     kafka:
       condition: service_healthy
     namenode:
+      condition: service_healthy
+    elasticsearch:
       condition: service_healthy
     spark-worker:
       condition: service_started

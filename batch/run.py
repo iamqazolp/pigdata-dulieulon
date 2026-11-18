@@ -1,4 +1,4 @@
-"""Batch layer entrypoint: hourly recompute of traffic volume and amount thresholds.
+"""Batch layer entrypoint: hourly recompute of the batch view and amount thresholds.
 
     spark-submit batch/run.py --hours 24 --every 3600
 """
@@ -13,6 +13,7 @@ import time
 from pyspark.sql import SparkSession
 
 from batch.jobs import HOUR_MS, fit_thresholds, hourly_volume, load_events
+from serving.es import Elastic
 
 HDFS = os.environ.get("HDFS_URL", "hdfs://namenode:8020")
 
@@ -23,7 +24,7 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="batch")
     p.add_argument("--events", default=f"{HDFS}/pigdata/events")
     p.add_argument("--thresholds-history", default=f"{HDFS}/pigdata/thresholds")
-    p.add_argument("--batch-view", default=f"{HDFS}/pigdata/batch_view")
+    p.add_argument("--es", default=os.environ.get("ES_URL", "http://elasticsearch:9200"))
     p.add_argument("--hours", type=float, default=24.0, help="lookback window")
     p.add_argument("--quantile", type=float, default=0.995)
     p.add_argument("--min-samples", type=int, default=200)
@@ -31,7 +32,7 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def run_once(spark: SparkSession, args: argparse.Namespace) -> None:
+def run_once(spark: SparkSession, es: Elastic, args: argparse.Namespace) -> None:
     run_at = int(time.time() * 1000)
     since = run_at - int(args.hours * HOUR_MS)
     try:
@@ -50,13 +51,14 @@ def run_once(spark: SparkSession, args: argparse.Namespace) -> None:
     thresholds = fit_thresholds(events, args.quantile, args.min_samples)
     window = {"run_at": run_at, "from_ms": since, "to_ms": run_at}
     docs = [{**d, **window} for d in hourly_volume(events)]
-    spark.createDataFrame(docs).write.mode("append").json(args.batch_view)
+    es.bulk("batch_view", docs, id_field="doc_id")
 
     threshold_docs = [{**t, "run_at": run_at} for t in thresholds]
+    es.bulk("thresholds", threshold_docs, id_field="asset")
     if threshold_docs:
         spark.createDataFrame(threshold_docs).write.mode("append").parquet(args.thresholds_history)
 
-    log.info("batch run: %d events, %d volume rows, %d thresholds fitted", n, len(docs), len(thresholds))
+    log.info("batch run: %d events, %d volume rows, %d thresholds published", n, len(docs), len(thresholds))
     events.unpersist()
 
 
@@ -65,9 +67,11 @@ def main() -> None:
     args = parse_args()
     spark = SparkSession.builder.appName("pigdata-batch").getOrCreate()
     spark.conf.set("spark.sql.session.timeZone", "UTC")
+    es = Elastic(args.es)
+    es.ensure_indices()
     while True:
         started = time.monotonic()
-        run_once(spark, args)
+        run_once(spark, es, args)
         if not args.every:
             break
         time.sleep(max(0.0, args.every - (time.monotonic() - started)))

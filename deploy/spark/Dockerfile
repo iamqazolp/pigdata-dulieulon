@@ -15,4 +15,5 @@ ENV PYTHONPATH=/app PATH="/opt/spark/bin:$PATH"
 COPY deploy/spark/spark-defaults.conf /opt/spark/conf/spark-defaults.conf
 COPY streaming ./streaming
 COPY batch ./batch
+COPY serving ./serving
 USER spark
