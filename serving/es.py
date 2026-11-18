@@ -15,6 +15,27 @@ DATE = {"type": "date", "format": "epoch_millis||strict_date_optional_time"}
 KEYWORD = {"type": "keyword"}
 
 MAPPINGS: dict[str, dict[str, Any]] = {
+    "alerts": {
+        "alert_id": KEYWORD,
+        "rule": KEYWORD,
+        "entity": KEYWORD,
+        "sources": KEYWORD,
+        "window_start": DATE,
+        "window_end": DATE,
+        "first_event_ms": DATE,
+        "last_event_ms": DATE,
+        "detected_at": DATE,
+        "latency_ms": {"type": "long"},
+        "n_events": {"type": "integer"},
+        "n_injected": {"type": "integer"},
+        "is_true_positive": {"type": "boolean"},
+        "amount_total": {"type": "double"},
+        "max_amount": {"type": "double"},
+        "threshold": {"type": "double"},
+        "event_ids": KEYWORD,
+        "incident_keys": KEYWORD,
+        "fraud_patterns": KEYWORD,
+    },
     "batch_view": {
         "kind": KEYWORD,
         "run_at": DATE,
@@ -90,13 +111,20 @@ class Elastic:
             if status and resp.get("error", {}).get("type") != "resource_already_exists_exception":
                 raise ElasticError(f"create index {name}: {resp}")
 
-    def bulk(self, index: str, docs: Iterable[Mapping[str, Any]], id_field: str | None = None) -> int:
+    def bulk(self, index: str, docs: Iterable[Mapping[str, Any]], id_field: str | None = None,
+             upsert_only: Iterable[str] = ()) -> int:
+        """Index docs; with `upsert_only`, existing docs keep those fields from their first write."""
+        keep = set(upsert_only)
         lines: list[str] = []
         for doc in docs:
             meta: dict[str, Any] = {"_index": index}
             if id_field:
                 meta["_id"] = str(doc[id_field])
-            lines += [json.dumps({"index": meta}), json.dumps(doc, default=str)]
+            if keep and id_field:
+                partial = {k: v for k, v in doc.items() if k not in keep}
+                lines += [json.dumps({"update": meta}), json.dumps({"doc": partial, "upsert": doc}, default=str)]
+            else:
+                lines += [json.dumps({"index": meta}), json.dumps(doc, default=str)]
         if not lines:
             return 0
         resp = self._request("POST", "/_bulk", ("\n".join(lines) + "\n").encode(), ndjson=True)

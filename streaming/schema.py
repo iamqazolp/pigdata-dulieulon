@@ -86,5 +86,20 @@ def asset_expr() -> Column:
     )
 
 
+def incident_key_expr() -> Column:
+    """Ground-truth incident a labeled event belongs to. Evaluation only, never used by rules.
+
+    Injector event ids look like injector:<pattern>:<incident>:<seq>; every other labeled
+    event (PaySim fraud) is its own incident.
+    """
+    return F.when(
+        F.col("is_injected"),
+        F.when(
+            F.col("source") == "injector",
+            F.regexp_extract(F.col("event_id"), r"^(injector:[^:]+:[^:]+)", 1),
+        ).otherwise(F.col("event_id")),
+    )
+
+
 def enrich(events: DataFrame) -> DataFrame:
-    return events.withColumn("asset", asset_expr())
+    return events.withColumn("asset", asset_expr()).withColumn("incident_key", incident_key_expr())

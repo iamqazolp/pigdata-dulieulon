@@ -42,7 +42,10 @@ class FakeElastic(BaseHTTPRequestHandler):
                 (op, meta), = action.items()
                 index = self.indices.setdefault(meta["_index"], {})
                 doc_id = meta.get("_id", str(len(index)))
-                index[doc_id] = doc
+                if op == "update":
+                    index[doc_id] = {**index[doc_id], **doc["doc"]} if doc_id in index else doc["upsert"]
+                else:
+                    index[doc_id] = doc
                 items.append({op: {"status": 200}})
             return self.reply(200, {"errors": False, "items": items})
         name = self.path.split("/")[1]
@@ -67,14 +70,22 @@ def test_ensure_indices_creates_mappings_and_is_idempotent(es):
     es.ensure_indices()
     created = [(name, body) for _, name, body in FakeElastic.requests]
     assert sorted({n for n, _ in created}) == sorted(MAPPINGS)
-    view = next(body for name, body in created if name == "batch_view")
-    assert view["mappings"]["properties"]["run_at"]["type"] == "date"
+    alerts = next(body for name, body in created if name == "alerts")
+    assert alerts["mappings"]["properties"]["detected_at"]["type"] == "date"
 
 
 def test_bulk_indexes_by_id_and_overwrites(es):
     assert es.bulk("thresholds", [{"asset": "BTC", "threshold": 20.0}], id_field="asset") == 1
     es.bulk("thresholds", [{"asset": "BTC", "threshold": 25.0}], id_field="asset")
     assert es.search_all("thresholds") == [{"asset": "BTC", "threshold": 25.0}]
+
+
+def test_bulk_upsert_keeps_first_detection_time(es):
+    first = {"alert_id": "a1", "n_events": 15, "detected_at": 1000}
+    later = {"alert_id": "a1", "n_events": 20, "detected_at": 9000}
+    es.bulk("alerts", [first], id_field="alert_id", upsert_only=("detected_at",))
+    es.bulk("alerts", [later], id_field="alert_id", upsert_only=("detected_at",))
+    assert es.search_all("alerts") == [{"alert_id": "a1", "n_events": 20, "detected_at": 1000}]
 
 
 def test_bulk_skips_empty_batches_and_search_tolerates_missing_index(es):

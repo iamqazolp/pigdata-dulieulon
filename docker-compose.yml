@@ -144,6 +144,10 @@ services:
     <<: *spark-job
     command: ["spark-submit", "--conf", "spark.cores.max=1", "/app/batch/hdfs_sink.py"]
 
+  speed-layer:
+    <<: *spark-job
+    command: ["spark-submit", "--conf", "spark.cores.max=2", "/app/streaming/job.py"]
+
   batch-layer:
     <<: *spark-job
     command: ["spark-submit", "--conf", "spark.cores.max=1", "/app/batch/run.py", "--hours", "24", "--every", "3600"]
