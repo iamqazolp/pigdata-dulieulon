@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+from streaming.metrics import f1, ratio
+from streaming.rules import RULE_TARGETS
 from streaming.schema import enrich
 
 HOUR_MS = 3_600_000
@@ -65,3 +67,87 @@ def fit_thresholds(events: DataFrame, quantile: float = 0.995, min_samples: int 
     )
     return [{"asset": r.asset, "threshold": float(r.threshold), "quantile": quantile, "samples": r.samples} for r in rows]
 
+
+def evaluate(events: DataFrame, alerts: DataFrame, hours: float) -> tuple[list[dict], list[dict]]:
+    """Per-rule precision/recall and per-pattern detection/alert rates on historical data."""
+    incidents = (
+        events.where(F.col("is_injected"))
+        .groupBy("incident_key")
+        .agg(F.first("fraud_pattern").alias("pattern"))
+        .cache()
+    )
+    per_pattern = {r.pattern: r["count"] for r in incidents.groupBy("pattern").count().collect()}
+
+    hits = (
+        alerts.select("rule", F.explode("incident_keys").alias("incident_key"))
+        .distinct()
+        .join(incidents, "incident_key")
+        .cache()
+    )
+    detected_by_rule = {
+        (r.rule, r.pattern): r["count"] for r in hits.groupBy("rule", "pattern").count().collect()
+    }
+    detected_any = {
+        r.pattern: r["count"]
+        for r in hits.select("incident_key", "pattern").distinct().groupBy("pattern").count().collect()
+    }
+    per_rule = {
+        r.rule: (r.alerts, r.tp)
+        for r in alerts.groupBy("rule")
+        .agg(F.count(F.lit(1)).alias("alerts"), F.sum(F.col("is_true_positive").cast("int")).alias("tp"))
+        .collect()
+    }
+    alerts_by_pattern = {
+        r.pattern: r["count"]
+        for r in alerts.select(F.explode("fraud_patterns").alias("pattern")).groupBy("pattern").count().collect()
+    }
+
+    def rule_doc(rule: str, n_alerts: int, tp: int, target: str | None, incidents_n: int, detected: int) -> dict:
+        precision = ratio(tp, n_alerts)
+        recall = ratio(detected, incidents_n)
+        return {
+            "kind": "rule_eval",
+            "rule": rule,
+            "target_pattern": target,
+            "alerts": n_alerts,
+            "alerts_per_hour": n_alerts / hours,
+            "tp": tp,
+            "fp": n_alerts - tp,
+            "incidents": incidents_n,
+            "detected": detected,
+            "fn": incidents_n - detected,
+            "precision": precision,
+            "recall": recall,
+            "f1": f1(precision, recall),
+        }
+
+    rule_docs = []
+    for rule, target in RULE_TARGETS.items():
+        n_alerts, tp = per_rule.get(rule, (0, 0))
+        rule_docs.append(
+            rule_doc(rule, n_alerts, tp or 0, target, per_pattern.get(target, 0), detected_by_rule.get((rule, target), 0))
+        )
+    total_alerts = sum(n for n, _ in per_rule.values())
+    total_tp = sum(tp or 0 for _, tp in per_rule.values())
+    rule_docs.append(
+        rule_doc("all", total_alerts, total_tp, None, sum(per_pattern.values()), sum(detected_any.values()))
+    )
+
+    pattern_docs = []
+    for pattern in sorted(set(per_pattern) | set(RULE_TARGETS.values())):
+        n = per_pattern.get(pattern, 0)
+        detected = detected_any.get(pattern, 0)
+        pattern_docs.append(
+            {
+                "kind": "pattern_rate",
+                "pattern": pattern,
+                "incidents": n,
+                "detected": detected,
+                "detection_rate": ratio(detected, n),
+                "alerts": alerts_by_pattern.get(pattern, 0),
+                "alerts_per_hour": alerts_by_pattern.get(pattern, 0) / hours,
+            }
+        )
+    incidents.unpersist()
+    hits.unpersist()
+    return rule_docs, pattern_docs

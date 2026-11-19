@@ -1,4 +1,4 @@
-"""Fraud rules for the speed layer.
+"""Fraud rules shared by the speed layer (streaming) and the batch layer (historical evaluation).
 
 Every rule maps a DataFrame of enriched events (streaming.schema.enrich) to alerts with
 ALERT_COLUMNS. Rules only look at observable fields; `is_injected`, `fraud_pattern` and
@@ -19,6 +19,13 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
     "PAYSIM": 1_000_000.0,
 }
 DEFAULT_TRADE_THRESHOLD = 50_000.0  # USDT notional, for pairs without a fitted threshold
+
+RULE_TARGETS = {
+    "amount": "large_amount",
+    "burst": "burst",
+    "smurfing": "smurfing",
+    "relay": "rapid_relay",
+}
 
 ALERT_COLUMNS = [
     "alert_id",
@@ -209,3 +216,7 @@ def relay_alerts(events: DataFrame, cfg: RuleConfig = RuleConfig(), watermark: s
         F.col("event_ids")[1],
     )
 
+
+def all_alerts(events: DataFrame, thresholds: DataFrame, cfg: RuleConfig = RuleConfig()) -> DataFrame:
+    """Batch-mode union of every rule (the speed layer runs each rule as its own query)."""
+    return amount_alerts(events, thresholds).unionByName(window_alerts(events, cfg)).unionByName(relay_alerts(events, cfg))

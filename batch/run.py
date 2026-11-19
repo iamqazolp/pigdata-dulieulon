@@ -12,8 +12,9 @@ import time
 
 from pyspark.sql import SparkSession
 
-from batch.jobs import HOUR_MS, fit_thresholds, hourly_volume, load_events
+from batch.jobs import HOUR_MS, evaluate, fit_thresholds, hourly_volume, load_events
 from serving.es import Elastic
+from streaming.rules import RuleConfig, all_alerts, threshold_frame
 
 HDFS = os.environ.get("HDFS_URL", "hdfs://namenode:8020")
 
@@ -49,8 +50,15 @@ def run_once(spark: SparkSession, es: Elastic, args: argparse.Namespace) -> None
         return
 
     thresholds = fit_thresholds(events, args.quantile, args.min_samples)
+    published = {t["asset"]: t["threshold"] for t in thresholds}
+    alerts = all_alerts(events, threshold_frame(spark, published), RuleConfig()).cache()
+
+    run_hour = run_at - run_at % HOUR_MS
     window = {"run_at": run_at, "from_ms": since, "to_ms": run_at}
+    rule_docs, pattern_docs = evaluate(events, alerts, args.hours)
     docs = [{**d, **window} for d in hourly_volume(events)]
+    docs += [{**d, **window, "doc_id": f"rule_eval:{run_hour}:{d['rule']}"} for d in rule_docs]
+    docs += [{**d, **window, "doc_id": f"pattern_rate:{run_hour}:{d['pattern']}"} for d in pattern_docs]
     es.bulk("batch_view", docs, id_field="doc_id")
 
     threshold_docs = [{**t, "run_at": run_at} for t in thresholds]
@@ -58,7 +66,12 @@ def run_once(spark: SparkSession, es: Elastic, args: argparse.Namespace) -> None
     if threshold_docs:
         spark.createDataFrame(threshold_docs).write.mode("append").parquet(args.thresholds_history)
 
-    log.info("batch run: %d events, %d volume rows, %d thresholds published", n, len(docs), len(thresholds))
+    overall = next(d for d in rule_docs if d["rule"] == "all")
+    log.info(
+        "batch run: %d events, %d alerts, precision=%s recall=%s, %d thresholds published",
+        n, overall["alerts"], overall["precision"], overall["recall"], len(thresholds),
+    )
+    alerts.unpersist()
     events.unpersist()
 
 
