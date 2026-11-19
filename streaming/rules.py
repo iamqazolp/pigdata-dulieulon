@@ -140,7 +140,7 @@ def window_alerts(events: DataFrame, cfg: RuleConfig = RuleConfig(), watermark: 
         F.collect_set("fraud_pattern").alias("fraud_patterns"),
     )
     is_burst = (F.col("n_events") >= cfg.burst_min_events) & (F.col("n_times") >= cfg.burst_min_times)
-    cv = F.col("std_amount") / F.col("avg_amount")
+    cv = F.when(F.col("avg_amount") > 0, F.col("std_amount") / F.col("avg_amount"))
     is_smurf = (F.col("n_receivers") >= cfg.smurf_min_receivers) & (cv <= cfg.smurf_max_cv)
     rules = F.filter(
         F.array(F.when(is_burst, F.lit("burst")), F.when(is_smurf, F.lit("smurfing"))),
@@ -179,7 +179,7 @@ def relay_alerts(events: DataFrame, cfg: RuleConfig = RuleConfig(), watermark: s
 
     One alert per hop pair a -> b -> c; a chain of n hops yields n - 1 alerts.
     """
-    transfers = events.where(F.col("type") == "transfer")
+    transfers = events.where((F.col("type") == "transfer") & (F.col("sender") != F.col("receiver")))
     a = transfers.select(*[F.col(c).alias(f"a_{c}") for c in RELAY_COLUMNS])
     b = transfers.select(*[F.col(c).alias(f"b_{c}") for c in RELAY_COLUMNS])
     if watermark:
@@ -187,10 +187,12 @@ def relay_alerts(events: DataFrame, cfg: RuleConfig = RuleConfig(), watermark: s
         b = b.withWatermark("b_event_time", watermark)
     cond = (
         (F.col("a_receiver") == F.col("b_sender"))
+        & (F.col("a_event_id") != F.col("b_event_id"))
         & (F.col("b_event_time") >= F.col("a_event_time"))
         & (F.col("b_event_time") <= F.col("a_event_time") + F.expr(f"INTERVAL {cfg.relay_max_gap_s} SECONDS"))
         & (F.col("b_amount") <= F.col("a_amount"))
         & (F.col("b_amount") >= F.col("a_amount") * cfg.relay_min_ratio)
+        & (F.col("b_receiver") != F.col("a_sender"))
     )
     pairs = a.join(b, cond, "inner")
     keys, patterns = _labels("a_", "b_")
@@ -218,5 +220,9 @@ def relay_alerts(events: DataFrame, cfg: RuleConfig = RuleConfig(), watermark: s
 
 
 def all_alerts(events: DataFrame, thresholds: DataFrame, cfg: RuleConfig = RuleConfig()) -> DataFrame:
-    """Batch-mode union of every rule (the speed layer runs each rule as its own query)."""
-    return amount_alerts(events, thresholds).unionByName(window_alerts(events, cfg)).unionByName(relay_alerts(events, cfg))
+    """Batch-mode union of every rule (the speed layer runs each rule as its own query).
+
+    Overlapping slides of one window incident share an alert id; keep one row per id.
+    """
+    alerts = amount_alerts(events, thresholds).unionByName(window_alerts(events, cfg)).unionByName(relay_alerts(events, cfg))
+    return alerts.dropDuplicates(["alert_id"])

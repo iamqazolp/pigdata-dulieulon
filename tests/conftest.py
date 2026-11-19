@@ -1,5 +1,6 @@
 import os
 import sys
+from dataclasses import asdict
 
 import pytest
 
@@ -21,3 +22,13 @@ def spark():
     yield session
     session.stop()
 
+
+@pytest.fixture
+def events_df(spark):
+    from streaming.schema import EVENT_SCHEMA, enrich, with_event_time
+
+    def build(events):
+        rows = [asdict(e) for e in events]
+        return enrich(with_event_time(spark.createDataFrame(rows, EVENT_SCHEMA)))
+
+    return build

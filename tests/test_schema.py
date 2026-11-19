@@ -57,6 +57,24 @@ def test_partition_columns_use_utc_event_time(spark):
     assert (row.date, row.hour) == ("2026-11-06", 21)
 
 
+def test_enrich_assigns_asset_and_ground_truth_incident(events_df):
+    events = [
+        event(event_id="binance:BTCUSDT:1", source="binance", sender="BTCUSDT", receiver="BTCUSDT", price=1.0,
+              type="trade_buy"),
+        event(),
+        event(event_id="paysim:7", source="paysim", sender="C1", receiver="C2", type="TRANSFER",
+              is_injected=True, fraud_pattern="paysim_fraud"),
+        event(event_id="injector:burst:00ff00ff00ff:3", source="injector", is_injected=True, fraud_pattern="burst"),
+    ]
+    rows = {r.event_id: r for r in events_df(events).collect()}
+    assert rows["binance:BTCUSDT:1"].asset == "BTCUSDT"
+    assert rows["blockchain:ab:0"].asset == "BTC"
+    assert rows["paysim:7"].asset == "PAYSIM"
+    assert rows["blockchain:ab:0"].incident_key is None
+    assert rows["paysim:7"].incident_key == "paysim:7"
+    assert rows["injector:burst:00ff00ff00ff:3"].incident_key == "injector:burst:00ff00ff00ff"
+
+
 def test_archive_stream_writes_date_hour_partitions(spark, tmp_path):
     inbox = tmp_path / "inbox"
     inbox.mkdir()
