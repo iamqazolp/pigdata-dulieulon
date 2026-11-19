@@ -12,7 +12,7 @@ RUN chmod 644 /opt/spark/jars/*.jar
 
 WORKDIR /app
 ENV PYTHONPATH=/app PATH="/opt/spark/bin:$PATH"
-COPY deploy/spark/spark-defaults.conf /opt/spark/conf/spark-defaults.conf
+COPY deploy/spark/spark-defaults.conf deploy/spark/log4j2.properties /opt/spark/conf/
 COPY streaming ./streaming
 COPY batch ./batch
 COPY serving ./serving

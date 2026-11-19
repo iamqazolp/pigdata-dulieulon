@@ -49,6 +49,8 @@ class RuleConfig:
     burst_min_times: int = 5
     smurf_min_receivers: int = 8
     smurf_max_cv: float = 0.1
+    relay_max_gap_s: int = 60
+    relay_min_ratio: float = 0.95
     max_event_ids: int = 50
 
 
@@ -108,6 +110,8 @@ def window_alerts(events: DataFrame, cfg: RuleConfig = RuleConfig(), watermark: 
 
     burst:    many separate transfers (distinct event times) from one sender in the window.
     smurfing: one sender fanning out near-identical amounts to many receivers.
+    Alerts are keyed by sender + first event so overlapping slides of one incident collapse
+    into a single alert id.
     """
     transfers = events.where(F.col("type") == "transfer")
     if watermark:
@@ -155,6 +159,53 @@ def window_alerts(events: DataFrame, cfg: RuleConfig = RuleConfig(), watermark: 
             F.col("fraud_patterns"),
         ),
         F.col("entity"),
-        F.col("window_start"),
+        F.col("first_event_ms"),
+    )
+
+
+RELAY_COLUMNS = ["event_id", "timestamp", "event_time", "source", "sender", "receiver", "amount",
+                 "is_injected", "incident_key", "fraud_pattern"]
+
+
+def relay_alerts(events: DataFrame, cfg: RuleConfig = RuleConfig(), watermark: str | None = None) -> DataFrame:
+    """Funds forwarded almost whole (minus a fee) by the receiver within `relay_max_gap_s`.
+
+    One alert per hop pair a -> b -> c; a chain of n hops yields n - 1 alerts.
+    """
+    transfers = events.where(F.col("type") == "transfer")
+    a = transfers.select(*[F.col(c).alias(f"a_{c}") for c in RELAY_COLUMNS])
+    b = transfers.select(*[F.col(c).alias(f"b_{c}") for c in RELAY_COLUMNS])
+    if watermark:
+        a = a.withWatermark("a_event_time", watermark)
+        b = b.withWatermark("b_event_time", watermark)
+    cond = (
+        (F.col("a_receiver") == F.col("b_sender"))
+        & (F.col("b_event_time") >= F.col("a_event_time"))
+        & (F.col("b_event_time") <= F.col("a_event_time") + F.expr(f"INTERVAL {cfg.relay_max_gap_s} SECONDS"))
+        & (F.col("b_amount") <= F.col("a_amount"))
+        & (F.col("b_amount") >= F.col("a_amount") * cfg.relay_min_ratio)
+    )
+    pairs = a.join(b, cond, "inner")
+    keys, patterns = _labels("a_", "b_")
+    return _finalize(
+        pairs.select(
+            F.lit("relay").alias("rule"),
+            F.col("b_sender").alias("entity"),
+            F.array_distinct(F.array("a_source", "b_source")).alias("sources"),
+            F.col("a_timestamp").alias("window_start"),
+            F.col("b_timestamp").alias("window_end"),
+            F.col("a_timestamp").alias("first_event_ms"),
+            F.col("b_timestamp").alias("last_event_ms"),
+            F.lit(2).alias("n_events"),
+            (F.col("a_is_injected").cast("int") + F.col("b_is_injected").cast("int")).alias("n_injected"),
+            (F.col("a_amount") + F.col("b_amount")).alias("amount_total"),
+            F.col("a_amount").alias("max_amount"),
+            F.lit(None).cast("double").alias("threshold"),
+            F.array("a_event_id", "b_event_id").alias("event_ids"),
+            keys.alias("incident_keys"),
+            patterns.alias("fraud_patterns"),
+        ),
+        F.col("event_ids")[0],
+        F.col("event_ids")[1],
     )
 

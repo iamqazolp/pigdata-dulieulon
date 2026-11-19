@@ -17,7 +17,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.streaming import StreamingQuery
 
 from serving.es import Elastic
-from streaming.rules import RuleConfig, amount_alerts, threshold_frame, window_alerts
+from streaming.rules import RuleConfig, amount_alerts, relay_alerts, threshold_frame, window_alerts
 from streaming.schema import TOPIC, decode, enrich, read_kafka
 
 HDFS = os.environ.get("HDFS_URL", "hdfs://namenode:8020")
@@ -92,6 +92,7 @@ def main() -> None:
     queries = [
         start(events, "amount", amount_batch, args),
         start(window_alerts(events, cfg, args.watermark), "window", sink.write, args, mode="update"),
+        start(relay_alerts(events, cfg, args.watermark), "relay", sink.write, args),
     ]
     log.info("speed layer running: %s", ", ".join(q.name for q in queries))
     spark.streams.awaitAnyTermination()
