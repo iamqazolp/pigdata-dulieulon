@@ -17,7 +17,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.streaming import StreamingQuery
 
-from serving.es import Elastic
+from serving.es import Elastic, ElasticError
 from streaming.metrics import LiveScore
 from streaming.rules import RuleConfig, amount_alerts, relay_alerts, threshold_frame, window_alerts
 from streaming.schema import TOPIC, decode, enrich, read_kafka
@@ -37,8 +37,31 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-offsets", type=int, default=50_000, help="max Kafka records per micro-batch")
     p.add_argument("--trigger", default="10 seconds")
     p.add_argument("--watermark", default="2 minutes")
+    p.add_argument("--threshold-refresh", type=float, default=300, help="seconds between threshold reloads")
     p.add_argument("--shuffle-partitions", type=int, default=4)
     return p.parse_args()
+
+
+class ThresholdCache:
+    """Amount thresholds published by the batch layer, reloaded every `refresh_s` seconds."""
+
+    def __init__(self, es: Elastic, refresh_s: float) -> None:
+        self.es = es
+        self.refresh_s = refresh_s
+        self.published: dict[str, float] = {}
+        self._loaded_at: float | None = None
+
+    def current(self) -> dict[str, float]:
+        now = time.monotonic()
+        if self._loaded_at is None or now - self._loaded_at >= self.refresh_s:
+            try:
+                docs = self.es.search_all("thresholds")
+                self.published = {d["asset"]: float(d["threshold"]) for d in docs}
+                log.info("loaded %d published thresholds", len(self.published))
+            except ElasticError as exc:
+                log.warning("keeping previous thresholds: %s", exc)
+            self._loaded_at = now
+        return self.published
 
 
 class AlertSink:
@@ -87,13 +110,15 @@ def main() -> None:
     es.ensure_indices()
     score = LiveScore()
     sink = AlertSink(es, score)
+    thresholds = ThresholdCache(es, args.threshold_refresh)
     cfg = RuleConfig()
 
     raw = read_kafka(spark, args.bootstrap, args.topic, args.starting_offsets, args.max_offsets)
     events = enrich(decode(raw))
 
     def amount_batch(batch: DataFrame, batch_id: int) -> None:
-        sink.write(amount_alerts(batch, threshold_frame(batch.sparkSession)), batch_id)
+        table = threshold_frame(batch.sparkSession, thresholds.current())
+        sink.write(amount_alerts(batch, table), batch_id)
 
     def traffic_batch(batch: DataFrame, batch_id: int) -> None:
         row = batch.agg(
