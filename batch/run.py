@@ -12,7 +12,7 @@ import time
 
 from pyspark.sql import SparkSession
 
-from batch.jobs import HOUR_MS, evaluate, fit_thresholds, hourly_volume, load_events
+from batch.jobs import HOUR_MS, QUANTILES, evaluate, fit_thresholds, hourly_volume, load_events
 from serving.es import Elastic
 from streaming.rules import RuleConfig, all_alerts, threshold_frame
 
@@ -27,7 +27,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--thresholds-history", default=f"{HDFS}/pigdata/thresholds")
     p.add_argument("--es", default=os.environ.get("ES_URL", "http://elasticsearch:9200"))
     p.add_argument("--hours", type=float, default=24.0, help="lookback window")
-    p.add_argument("--quantile", type=float, default=0.995)
+    p.add_argument("--quantiles", type=float, nargs="+", default=list(QUANTILES), help="threshold candidates")
     p.add_argument("--min-samples", type=int, default=200)
     p.add_argument("--every", type=float, default=0, help="seconds between runs; 0 runs once")
     return p.parse_args()
@@ -49,7 +49,7 @@ def run_once(spark: SparkSession, es: Elastic, args: argparse.Namespace) -> None
         events.unpersist()
         return
 
-    thresholds = fit_thresholds(events, args.quantile, args.min_samples)
+    thresholds = fit_thresholds(events, tuple(args.quantiles), args.min_samples)
     published = {t["asset"]: t["threshold"] for t in thresholds}
     alerts = all_alerts(events, threshold_frame(spark, published), RuleConfig()).cache()
 

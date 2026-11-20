@@ -49,23 +49,56 @@ def hourly_volume(events: DataFrame) -> list[dict]:
     ]
 
 
-def fit_thresholds(events: DataFrame, quantile: float = 0.995, min_samples: int = 200) -> list[dict]:
-    """Per-asset amount quantile, fitted on legitimate traffic only.
+QUANTILES = (0.99, 0.995, 0.999, 0.9995, 0.9999)
 
-    Labeled events stand in for confirmed fraud cases and are excluded so injected
-    large amounts cannot drag the threshold up.
+
+def fit_thresholds(events: DataFrame, quantiles: tuple[float, ...] = QUANTILES, min_samples: int = 200) -> list[dict]:
+    """Per-asset amount threshold, tuned on the labeled history.
+
+    Candidates are quantiles of legitimate traffic only (labeled events stand in for
+    confirmed fraud cases, so injected large amounts cannot drag them up). Each asset keeps
+    the candidate with the best F1 against labeled `large_amount` events; ties and assets
+    without labeled cases go to the highest candidate, i.e. the fewest alerts.
     """
-    rows = (
+    candidates = (
         events.where(~F.col("is_injected"))
         .groupBy("asset")
         .agg(
-            F.percentile_approx("amount", quantile, 10_000).alias("threshold"),
+            F.percentile_approx("amount", list(quantiles), 10_000).alias("qs"),
             F.count(F.lit(1)).alias("samples"),
         )
         .where(F.col("samples") >= min_samples)
+        .select("asset", "samples", F.posexplode("qs").alias("i", "threshold"))
+    )
+    above = F.col("amount") > F.col("threshold")
+    target = F.coalesce(F.col("fraud_pattern") == "large_amount", F.lit(False))
+    scored = (
+        events.join(F.broadcast(candidates), "asset")
+        .groupBy("asset", "samples", "i", "threshold")
+        .agg(
+            F.sum((above & target).cast("int")).alias("tp"),
+            F.sum((above & ~F.col("is_injected")).cast("int")).alias("fp"),
+            F.sum((~above & target).cast("int")).alias("fn"),
+        )
         .collect()
     )
-    return [{"asset": r.asset, "threshold": float(r.threshold), "quantile": quantile, "samples": r.samples} for r in rows]
+    best: dict[str, tuple] = {}
+    for r in scored:
+        score = (2 * r.tp / (2 * r.tp + r.fp + r.fn) if r.tp else 0.0, r.i)
+        if r.asset not in best or score > best[r.asset][0]:
+            best[r.asset] = (score, r)
+    return [
+        {
+            "asset": r.asset,
+            "threshold": float(r.threshold),
+            "quantile": quantiles[r.i],
+            "samples": r.samples,
+            "tp": r.tp,
+            "fp": r.fp,
+            "fn": r.fn,
+        }
+        for _, r in best.values()
+    ]
 
 
 def evaluate(events: DataFrame, alerts: DataFrame, hours: float) -> tuple[list[dict], list[dict]]:

@@ -86,6 +86,9 @@ MAPPINGS: dict[str, dict[str, Any]] = {
         "threshold": {"type": "double"},
         "quantile": {"type": "double"},
         "samples": {"type": "long"},
+        "tp": {"type": "long"},
+        "fp": {"type": "long"},
+        "fn": {"type": "long"},
         "run_at": DATE,
     },
 }

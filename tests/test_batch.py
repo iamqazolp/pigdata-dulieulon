@@ -55,16 +55,26 @@ def test_hourly_volume_counts_per_hour_and_source(spark, archive):
 def test_thresholds_are_fitted_on_legit_traffic_only(spark, archive):
     path, _ = archive
     events = load_events(spark, path, T0, T0 + HOUR)
-    fitted = {t["asset"]: t for t in fit_thresholds(events, quantile=0.99, min_samples=100)}
+    fitted = {t["asset"]: t for t in fit_thresholds(events, min_samples=100)}
     assert set(fitted) == {"BTC", "BTCUSDT"}  # injected-only symbols lack legit samples
     assert fitted["BTC"]["threshold"] < 25.0  # below the smallest injected large transfer
     assert fitted["BTC"]["samples"] == 600
 
 
+def test_threshold_tuning_trades_recall_for_fewer_false_positives(spark, events_df):
+    legit = legit_traffic(n_trades=0, n_transfers=2000)
+    large = [e for e in injected(per_pattern=40) if e.fraud_pattern == "large_amount" and e.price is None]
+    fitted = fit_thresholds(events_df(legit + large), quantiles=(0.9, 0.99, 0.9999), min_samples=100)
+    btc = next(t for t in fitted if t["asset"] == "BTC")
+    assert btc["quantile"] == 0.9999  # every candidate catches all large transfers; keep the fewest alerts
+    assert btc["fn"] == 0 and btc["tp"] == len(large)
+    assert btc["fp"] <= 1
+
+
 def test_evaluate_reports_precision_and_recall_per_rule_and_pattern(spark, archive):
     path, _ = archive
     events = load_events(spark, path, T0, T0 + HOUR).cache()
-    published = {t["asset"]: t["threshold"] for t in fit_thresholds(events, 0.999, 100)}
+    published = {t["asset"]: t["threshold"] for t in fit_thresholds(events, min_samples=100)}
     alerts = all_alerts(events, threshold_frame(spark, published), RuleConfig())
     rule_docs, pattern_docs = evaluate(events, alerts, hours=1.0)
 
