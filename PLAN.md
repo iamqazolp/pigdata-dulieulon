@@ -71,23 +71,27 @@ flowchart LR
 - [ ] Configurable injection ratio and pattern mix
 
 ### Phase 3: Storage + Batch layer (week 3)
-- [ ] Kafka → HDFS sink: Parquet, partitioned by `date/hour`, replayable
-- [ ] Spark batch jobs (scheduled, e.g. hourly):
+- [x] Kafka → HDFS sink: Parquet, partitioned by `date/hour`, replayable (`batch/hdfs_sink.py`, `batch/replay.py`)
+- [x] Spark batch jobs (scheduled, e.g. hourly) (`batch/run.py --every 3600`, `batch/jobs.py`):
   - Volume / count per hour and per source
   - Alert rate per fraud pattern
   - Precision / recall of rules on historical data
   - Recompute thresholds (e.g. 99th percentile of amount per symbol)
-- [ ] Write batch view to Elasticsearch; publish thresholds for the speed layer
+- [x] Write batch view to Elasticsearch; publish thresholds for the speed layer (`batch_view`, `thresholds` indices)
 
 ### Phase 4: Speed layer (weeks 3–4)
-- [ ] Spark Structured Streaming consumer from Kafka with checkpointing
-- [ ] Rules:
+- [x] Spark Structured Streaming consumer from Kafka with checkpointing (`streaming/job.py`)
+- [x] Rules (`streaming/rules.py`, shared with the batch layer):
   - Amount / volume above threshold
   - Per-address frequency burst in a 3–5 min sliding window (with watermark)
   - Split / rapid relay detection across addresses
-- [ ] Emit alerts to Elasticsearch (`alerts` index)
-- [ ] Compute live TP/FP/FN against `is_injected` → precision / recall
-- [ ] No balance-based rules (live sources have no account balance)
+- [x] Emit alerts to Elasticsearch (`alerts` index)
+- [x] Compute live TP/FP/FN against `is_injected` → precision / recall (`streaming/metrics.py`, `metrics` index)
+- [x] No balance-based rules (live sources have no account balance)
+
+**Running phases 3–4:** `docker compose up -d --build` starts HDFS, Elasticsearch, a Spark master/worker and the
+`hdfs-sink`, `speed-layer` and `batch-layer` jobs next to the ingestion services; `uv run python scripts/check_layers.py`
+reports what each layer has produced. Spark UI: http://localhost:8080, HDFS UI: http://localhost:9870.
 
 ### Phase 5: Serving + Dashboard (week 5)
 - [ ] Elasticsearch indices: `realtime_view`, `batch_view`, `alerts`, `metrics`
