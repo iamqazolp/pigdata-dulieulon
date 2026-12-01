@@ -32,7 +32,7 @@ WINDOWS_MS = {
     "1h": 60 * 60 * 1000,
     "24h": 24 * 60 * 60 * 1000,
 }
-VALID_RULES = ("all", "amount", "burst", "smurfing", "relay")
+VALID_RULES = ("all", "amount", "burst", "smurfing", "relay", "ml")
 
 log = logging.getLogger("dashboard")
 

@@ -2,6 +2,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from scripts import benchmark_ml
 from scripts import benchmark_phase7 as bench
 from scripts import chaos_test
 
@@ -61,3 +62,29 @@ def test_chaos_wait_for_progress_detects_recovery():
         assert elapsed >= 0
     finally:
         srv.shutdown()
+
+
+def test_ml_chart_renderer_produces_valid_svg():
+    dummy = {
+        "best_model": "gbt",
+        "models": {
+            "random_forest": {
+                "event_precision": 0.94,
+                "incident_recall": 0.91,
+                "hybrid_f1": 0.925,
+                "auc_pr": 0.95,
+                "feature_importances": {"amount_to_threshold_ratio": 0.35, "sender_amount_cv": 0.25},
+            },
+            "gbt": {
+                "event_precision": 0.96,
+                "incident_recall": 0.94,
+                "hybrid_f1": 0.95,
+                "auc_pr": 0.97,
+                "feature_importances": {"amount_to_threshold_ratio": 0.40, "relay_in_ratio": 0.22},
+            },
+        },
+        "rule_baseline": {"precision": 0.95, "incident_recall": 0.88, "f1": 0.914},
+        "hybrid": {"incident_recall": 0.97},
+    }
+    svg = benchmark_ml.render_svg(dummy)
+    assert svg.startswith("<svg ") and "</svg>" in svg and "Rule-Based vs Spark MLlib" in svg

@@ -90,6 +90,11 @@ MAPPINGS: dict[str, dict[str, Any]] = {
         "precision": {"type": "double"},
         "recall": {"type": "double"},
         "f1": {"type": "double"},
+        "best_model": KEYWORD,
+        "auc_roc": {"type": "double"},
+        "auc_pr": {"type": "double"},
+        "rule_f1": {"type": "double"},
+        "hybrid_recall": {"type": "double"},
     },
     "thresholds": {
         "asset": KEYWORD,

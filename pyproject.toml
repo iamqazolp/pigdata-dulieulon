@@ -8,7 +8,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "pyspark==4.3.0"]
+dev = ["pytest>=8", "pyspark==4.3.0", "numpy>=1.26"]
 
 [tool.uv]
 package = false

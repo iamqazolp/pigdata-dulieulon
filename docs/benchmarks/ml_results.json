@@ -1,0 +1,95 @@
+{
+  "kind": "ml_eval",
+  "best_model": "random_forest",
+  "prob_threshold": 0.65,
+  "train_events": 20015,
+  "test_events": 4987,
+  "total_events": 25002,
+  "total_positives": 870,
+  "test_incidents": 47,
+  "models": {
+    "random_forest": {
+      "tp": 138,
+      "fp": 12,
+      "fn": 0,
+      "tn": 4837,
+      "event_precision": 0.92,
+      "event_recall": 1.0,
+      "event_f1": 0.9583333333333334,
+      "incidents": 47,
+      "detected_incidents": 47,
+      "incident_recall": 1.0,
+      "hybrid_f1": 0.9583333333333334,
+      "auc_roc": 0.9995337451917473,
+      "auc_pr": 0.9807073147346163,
+      "feature_importances": {
+        "is_self_transfer": 0.285,
+        "amount_to_threshold_ratio": 0.2754,
+        "sender_amount_cv": 0.1463,
+        "sender_distinct_receivers": 0.1059,
+        "log_amount": 0.0867,
+        "sender_distinct_times": 0.0407,
+        "sender_tx_count": 0.0394,
+        "is_trade": 0.0092,
+        "relay_in_ratio": 0.0059,
+        "sender_amount_ratio": 0.0032,
+        "relay_gap_s": 0.0025
+      }
+    },
+    "gbt": {
+      "tp": 138,
+      "fp": 12,
+      "fn": 0,
+      "tn": 4837,
+      "event_precision": 0.92,
+      "event_recall": 1.0,
+      "event_f1": 0.9583333333333334,
+      "incidents": 47,
+      "detected_incidents": 47,
+      "incident_recall": 1.0,
+      "hybrid_f1": 0.9583333333333334,
+      "auc_roc": 0.9995539196786427,
+      "auc_pr": 0.9622354375572771,
+      "feature_importances": {
+        "is_self_transfer": 0.5092,
+        "amount_to_threshold_ratio": 0.2684,
+        "sender_amount_cv": 0.0771,
+        "log_amount": 0.0631,
+        "sender_distinct_receivers": 0.0481,
+        "sender_distinct_times": 0.017,
+        "sender_tx_count": 0.0081,
+        "relay_in_ratio": 0.0078,
+        "sender_amount_ratio": 0.0007,
+        "relay_gap_s": 0.0003,
+        "is_trade": 0.0001
+      }
+    }
+  },
+  "rule_baseline": {
+    "alerts": 52,
+    "tp": 51,
+    "fp": 1,
+    "precision": 0.9807692307692307,
+    "incident_recall": 0.8936170212765957,
+    "f1": 0.9351669941060904
+  },
+  "hybrid": {
+    "detected_incidents": 47,
+    "incident_recall": 1.0
+  },
+  "feature_columns": [
+    "log_amount",
+    "amount_to_threshold_ratio",
+    "is_trade",
+    "is_self_transfer",
+    "sender_tx_count",
+    "sender_distinct_receivers",
+    "sender_distinct_times",
+    "sender_amount_cv",
+    "sender_amount_ratio",
+    "relay_in_ratio",
+    "relay_gap_s"
+  ],
+  "elapsed_train_eval_s": 15.69,
+  "elapsed_total_s": 18.82
+}

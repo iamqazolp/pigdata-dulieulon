@@ -17,6 +17,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.streaming import StreamingQuery
 
+from batch.ml import load_model, ml_alerts
 from serving.es import Elastic, ElasticError
 from streaming.metrics import LiveScore
 from streaming.rules import RuleConfig, amount_alerts, relay_alerts, threshold_frame, window_alerts
@@ -38,8 +39,31 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--trigger", default="10 seconds")
     p.add_argument("--watermark", default="2 minutes")
     p.add_argument("--threshold-refresh", type=float, default=300, help="seconds between threshold reloads")
+    p.add_argument("--model-path", default=f"{HDFS}/pigdata/models/fraud_ml", help="HDFS path to Spark MLlib model")
+    p.add_argument("--model-refresh", type=float, default=900, help="seconds between MLlib model reloads")
+    p.add_argument("--ml-threshold", type=float, default=0.65, help="minimum fraud probability for ML alerts")
     p.add_argument("--shuffle-partitions", type=int, default=4)
     return p.parse_args()
+
+
+class ModelCache:
+    """Spark MLlib PipelineModel published by the batch layer, reloaded every `refresh_s` seconds."""
+
+    def __init__(self, path: str, refresh_s: float) -> None:
+        self.path = path
+        self.refresh_s = refresh_s
+        self.model = None
+        self._loaded_at: float | None = None
+
+    def current(self):
+        now = time.monotonic()
+        if self._loaded_at is None or now - self._loaded_at >= self.refresh_s:
+            loaded = load_model(self.path)
+            if loaded is not None:
+                self.model = loaded
+                log.info("loaded Spark MLlib model from %s", self.path)
+            self._loaded_at = now
+        return self.model
 
 
 class ThresholdCache:
@@ -111,6 +135,7 @@ def main() -> None:
     score = LiveScore()
     sink = AlertSink(es, score)
     thresholds = ThresholdCache(es, args.threshold_refresh)
+    model_cache = ModelCache(args.model_path, args.model_refresh)
     cfg = RuleConfig()
 
     raw = read_kafka(spark, args.bootstrap, args.topic, args.starting_offsets, args.max_offsets)
@@ -119,6 +144,13 @@ def main() -> None:
     def amount_batch(batch: DataFrame, batch_id: int) -> None:
         table = threshold_frame(batch.sparkSession, thresholds.current())
         sink.write(amount_alerts(batch, table), batch_id)
+
+    def ml_batch(batch: DataFrame, batch_id: int) -> None:
+        model = model_cache.current()
+        if model is None:
+            return
+        table = threshold_frame(batch.sparkSession, thresholds.current())
+        sink.write(ml_alerts(batch, table, model, args.ml_threshold), batch_id)
 
     def traffic_batch(batch: DataFrame, batch_id: int) -> None:
         batch = batch.cache()
@@ -180,6 +212,7 @@ def main() -> None:
         start(events, "amount", amount_batch, args),
         start(window_alerts(events, cfg, args.watermark), "window", sink.write, args, mode="update"),
         start(relay_alerts(events, cfg, args.watermark), "relay", sink.write, args),
+        start(events, "ml", ml_batch, args),
         start(events, "traffic", traffic_batch, args),
     ]
     log.info("speed layer running: %s", ", ".join(q.name for q in queries))

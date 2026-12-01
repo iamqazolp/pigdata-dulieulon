@@ -13,6 +13,7 @@ import time
 from pyspark.sql import SparkSession
 
 from batch.jobs import HOUR_MS, QUANTILES, evaluate, fit_thresholds, hourly_volume, load_events
+from batch.ml import MLConfig, save_model, train_and_evaluate
 from serving.es import Elastic
 from streaming.rules import RuleConfig, all_alerts, threshold_frame
 
@@ -25,6 +26,8 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="batch")
     p.add_argument("--events", default=f"{HDFS}/pigdata/events")
     p.add_argument("--thresholds-history", default=f"{HDFS}/pigdata/thresholds")
+    p.add_argument("--model-path", default=f"{HDFS}/pigdata/models/fraud_ml")
+    p.add_argument("--skip-ml", action="store_true", help="skip Spark MLlib training step")
     p.add_argument("--es", default=os.environ.get("ES_URL", "http://elasticsearch:9200"))
     p.add_argument("--hours", type=float, default=24.0, help="lookback window")
     p.add_argument("--quantiles", type=float, nargs="+", default=list(QUANTILES), help="threshold candidates")
@@ -51,7 +54,8 @@ def run_once(spark: SparkSession, es: Elastic, args: argparse.Namespace) -> None
 
     thresholds = fit_thresholds(events, tuple(args.quantiles), args.min_samples)
     published = {t["asset"]: t["threshold"] for t in thresholds}
-    alerts = all_alerts(events, threshold_frame(spark, published), RuleConfig()).cache()
+    thr_df = threshold_frame(spark, published)
+    alerts = all_alerts(events, thr_df, RuleConfig()).cache()
 
     run_hour = run_at - run_at % HOUR_MS
     window = {"run_at": run_at, "from_ms": since, "to_ms": run_at}
@@ -59,6 +63,37 @@ def run_once(spark: SparkSession, es: Elastic, args: argparse.Namespace) -> None
     docs = [{**d, **window} for d in hourly_volume(events)]
     docs += [{**d, **window, "doc_id": f"rule_eval:{run_hour}:{d['rule']}"} for d in rule_docs]
     docs += [{**d, **window, "doc_id": f"pattern_rate:{run_hour}:{d['pattern']}"} for d in pattern_docs]
+
+    if not args.skip_ml:
+        ml_model, ml_report = train_and_evaluate(events, thr_df, MLConfig())
+        if ml_model is not None and ml_report is not None:
+            save_model(ml_model, args.model_path)
+            best_name = ml_report["best_model"]
+            best_m = ml_report["models"][best_name]
+            docs.append(
+                {
+                    "doc_id": f"ml_eval:{run_hour}:{best_name}",
+                    "kind": "ml_eval",
+                    "best_model": best_name,
+                    "precision": best_m["event_precision"],
+                    "recall": best_m["incident_recall"],
+                    "f1": best_m["hybrid_f1"],
+                    "auc_roc": best_m["auc_roc"],
+                    "auc_pr": best_m["auc_pr"],
+                    "rule_f1": ml_report["rule_baseline"]["f1"],
+                    "hybrid_recall": ml_report["hybrid"]["incident_recall"],
+                    **window,
+                }
+            )
+            log.info(
+                "MLlib (%s): event_f1=%s incident_recall=%s auc_pr=%s -> %s",
+                best_name,
+                best_m["event_f1"],
+                best_m["incident_recall"],
+                best_m["auc_pr"],
+                args.model_path,
+            )
+
     es.bulk("batch_view", docs, id_field="doc_id")
 
     threshold_docs = [{**t, "run_at": run_at} for t in thresholds]
