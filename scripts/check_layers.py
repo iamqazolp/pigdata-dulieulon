@@ -41,10 +41,10 @@ def check_hdfs(webhdfs: str) -> bool:
 
 def check_es(es: str) -> bool:
     ok = True
-    for index in ("alerts", "metrics", "batch_view", "thresholds"):
+    for index in ("realtime_view", "alerts", "metrics", "batch_view", "thresholds"):
         count = get(f"{es}/{index}/_count").get("count")
-        print(f"ES     {index:<11} {fmt(count)} docs")
-        ok &= index == "batch_view" or index == "thresholds" or bool(count)
+        print(f"ES     {index:<13} {fmt(count)} docs")
+        ok &= index in ("batch_view", "thresholds") or bool(count)
     latest = get(f"{es}/metrics/_search", {"size": 1, "sort": [{"@timestamp": "desc"}]})
     hits = latest.get("hits", {}).get("hits", [])
     if hits:

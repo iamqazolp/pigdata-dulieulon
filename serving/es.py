@@ -55,6 +55,16 @@ MAPPINGS: dict[str, dict[str, Any]] = {
         "detected": {"type": "long"},
         "alerts_by_rule": {"type": "object"},
     },
+    "realtime_view": {
+        "@timestamp": DATE,
+        "batch_id": {"type": "long"},
+        "source": KEYWORD,
+        "events": {"type": "long"},
+        "injected": {"type": "long"},
+        "volume": {"type": "double"},
+        "senders": {"type": "long"},
+        "events_per_sec": {"type": "double"},
+    },
     "batch_view": {
         "kind": KEYWORD,
         "run_at": DATE,
@@ -157,10 +167,22 @@ class Elastic:
             raise ElasticError(f"bulk {index}: {len(failed)} failed, first: {failed[0]}")
         return len(lines) // 2
 
-    def search_all(self, index: str, size: int = 10_000) -> list[dict]:
-        resp = self._request("POST", f"/{index}/_search", json.dumps({"size": size}).encode())
+    def search(self, index: str, body: Mapping[str, Any]) -> dict:
+        resp = self._request("POST", f"/{index}/_search", json.dumps(body).encode())
         if resp.get("_status") == 404:
-            return []
+            return {"hits": {"total": {"value": 0}, "hits": []}, "aggregations": {}}
         if resp.get("_status"):
             raise ElasticError(f"search {index}: {resp}")
+        return resp
+
+    def count(self, index: str) -> int:
+        resp = self._request("GET", f"/{index}/_count")
+        if resp.get("_status") == 404:
+            return 0
+        if resp.get("_status"):
+            raise ElasticError(f"count {index}: {resp}")
+        return int(resp.get("count", 0))
+
+    def search_all(self, index: str, size: int = 10_000) -> list[dict]:
+        resp = self.search(index, {"size": size})
         return [hit["_source"] for hit in resp["hits"]["hits"]]

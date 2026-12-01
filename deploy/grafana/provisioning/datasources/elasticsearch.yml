@@ -1,0 +1,45 @@
+apiVersion: 1
+
+datasources:
+  - name: Elasticsearch
+    type: elasticsearch
+    uid: pigdata-es
+    access: proxy
+    url: http://elasticsearch:9200
+    isDefault: true
+    editable: false
+    jsonData:
+      esVersion: "8.19.0"
+      timeField: "@timestamp"
+      logMessageField: ""
+      logLevelField: ""
+  - name: Elasticsearch Alerts
+    type: elasticsearch
+    uid: pigdata-es-alerts
+    access: proxy
+    url: http://elasticsearch:9200
+    database: "alerts"
+    editable: false
+    jsonData:
+      esVersion: "8.19.0"
+      timeField: "detected_at"
+  - name: Elasticsearch Metrics
+    type: elasticsearch
+    uid: pigdata-es-metrics
+    access: proxy
+    url: http://elasticsearch:9200
+    database: "metrics"
+    editable: false
+    jsonData:
+      esVersion: "8.19.0"
+      timeField: "@timestamp"
+  - name: Elasticsearch Batch
+    type: elasticsearch
+    uid: pigdata-es-batch
+    access: proxy
+    url: http://elasticsearch:9200
+    database: "batch_view"
+    editable: false
+    jsonData:
+      esVersion: "8.19.0"
+      timeField: "run_at"

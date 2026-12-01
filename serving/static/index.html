@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PigData · Fraud Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1 class="brand-name">PigData</h1>
+        <span class="status-group" id="mode-indicator">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <span class="status-label" id="status-text">Snapshot</span>
+        </span>
+      </div>
+
+      <div class="controls">
+        <div class="seg" role="group" aria-label="Time window" id="window-switch">
+          <button type="button" class="seg-item" data-window="15m">15m</button>
+          <button type="button" class="seg-item active" data-window="1h">1h</button>
+          <button type="button" class="seg-item" data-window="24h">24h</button>
+        </div>
+        <button type="button" class="btn-refresh" id="refresh-btn" aria-label="Refresh data">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+          <span>Refresh</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- KPI Row -->
+    <section class="kpi-grid" aria-label="Key metrics">
+      <article class="kpi-card">
+        <span class="kpi-label">Throughput</span>
+        <div class="kpi-value" id="kpi-tps">0.0</div>
+        <span class="kpi-meta" id="kpi-events">Loading</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Alerts</span>
+        <div class="kpi-value" id="kpi-alerts">0</div>
+        <span class="kpi-meta" id="kpi-tpfp">Loading</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Precision</span>
+        <div class="kpi-value" id="kpi-precision">0.0%</div>
+        <span class="kpi-meta" id="kpi-recall">Loading</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">F1 score</span>
+        <div class="kpi-value kpi-accent" id="kpi-f1">0.0%</div>
+        <span class="kpi-meta" id="kpi-latency">Loading</span>
+      </article>
+    </section>
+
+    <!-- Primary Chart + Top Suspicious Entities -->
+    <section class="split-row" aria-label="Telemetry and top entities">
+      <div class="panel chart-panel">
+        <div class="panel-head">
+          <h2 class="panel-title" id="chart-title">Throughput</h2>
+          <div class="seg" role="group" aria-label="Chart metric" id="chart-switch">
+            <button type="button" class="seg-item active" data-chart="tps">TPS</button>
+            <button type="button" class="seg-item" data-chart="accuracy">Accuracy</button>
+          </div>
+        </div>
+        <div class="chart-wrap" id="chart-wrap">
+          <svg id="main-chart" viewBox="0 0 760 284" role="img" aria-label="Pipeline telemetry chart"></svg>
+          <div class="chart-foot">
+            <div class="chart-legend" id="chart-legend"></div>
+            <div class="chart-readout" id="chart-readout"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel entities-panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Top addresses</h2>
+          <span class="panel-meta" id="entities-count">0 flagged</span>
+        </div>
+        <ul class="entity-list" id="entity-list"></ul>
+      </div>
+    </section>
+
+    <!-- Alerts Table + Rules & Thresholds -->
+    <section class="split-row" aria-label="Alerts and rule performance">
+      <div class="panel alerts-panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Latest alerts</h2>
+          <div class="seg" role="group" aria-label="Rule filter" id="rule-filter">
+            <button type="button" class="seg-item active" data-rule="all">All</button>
+            <button type="button" class="seg-item" data-rule="amount">Amount</button>
+            <button type="button" class="seg-item" data-rule="burst">Burst</button>
+            <button type="button" class="seg-item" data-rule="smurfing">Smurfing</button>
+            <button type="button" class="seg-item" data-rule="relay">Relay</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Rule</th>
+                <th>Entity</th>
+                <th class="num">Amount</th>
+                <th class="num">Latency</th>
+                <th class="num">Label</th>
+              </tr>
+            </thead>
+            <tbody id="alerts-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel side-panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Rules</h2>
+          <span class="panel-meta">Precision · p50</span>
+        </div>
+        <ul class="rule-list" id="rule-list"></ul>
+
+        <hr class="divider" />
+
+        <div class="panel-head sub-head">
+          <h2 class="panel-title">Thresholds</h2>
+          <span class="panel-meta">Batch F1</span>
+        </div>
+        <ul class="threshold-list" id="threshold-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

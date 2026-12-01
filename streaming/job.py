@@ -121,24 +121,59 @@ def main() -> None:
         sink.write(amount_alerts(batch, table), batch_id)
 
     def traffic_batch(batch: DataFrame, batch_id: int) -> None:
-        row = batch.agg(
-            F.count(F.lit(1)).alias("events"),
-            F.sum(F.col("is_injected").cast("int")).alias("injected"),
-            F.collect_set("incident_key").alias("incident_keys"),
-        ).first()
-        rate = score.observe_traffic(row.events, row.injected or 0, row.incident_keys)
+        batch = batch.cache()
+        try:
+            source_rows = (
+                batch.groupBy("source")
+                .agg(
+                    F.count(F.lit(1)).alias("events"),
+                    F.sum(F.col("is_injected").cast("int")).alias("injected"),
+                    F.sum("amount").alias("volume"),
+                    F.approx_count_distinct("sender").alias("senders"),
+                )
+                .collect()
+            )
+            if not source_rows:
+                return
+            incident_keys = [
+                r.incident_key
+                for r in batch.where(F.col("incident_key").isNotNull()).select("incident_key").distinct().collect()
+            ]
+        finally:
+            batch.unpersist()
+
+        total_events = sum(r.events for r in source_rows)
+        total_injected = sum(r.injected or 0 for r in source_rows)
+        now = int(time.time() * 1000)
+        rate = score.observe_traffic(total_events, total_injected, incident_keys)
+        elapsed_s = total_events / rate if rate else None
+        rt_docs = [
+            {
+                "doc_id": f"{batch_id}:{r.source}",
+                "@timestamp": now,
+                "batch_id": batch_id,
+                "source": r.source,
+                "events": r.events,
+                "injected": r.injected or 0,
+                "volume": float(r.volume or 0.0),
+                "senders": r.senders,
+                "events_per_sec": (r.events / elapsed_s) if elapsed_s else None,
+            }
+            for r in source_rows
+        ]
+        es.bulk("realtime_view", rt_docs, id_field="doc_id")
         doc = {
-            "@timestamp": int(time.time() * 1000),
+            "@timestamp": now,
             "batch_id": batch_id,
-            "batch_events": row.events,
-            "batch_injected": row.injected or 0,
+            "batch_events": total_events,
+            "batch_injected": total_injected,
             "events_per_sec": rate,
             **score.snapshot(),
         }
         es.bulk("metrics", [doc])
         log.info(
             "batch %d: %d events, precision=%s recall=%s",
-            batch_id, row.events, doc["precision"], doc["recall"],
+            batch_id, total_events, doc["precision"], doc["recall"],
         )
 
     queries = [

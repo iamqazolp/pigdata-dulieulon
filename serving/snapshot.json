@@ -1,0 +1,69 @@
+{
+  "mode": "snapshot",
+  "window": "1h",
+  "kpis": {
+    "tps": 104.1,
+    "events": 40187,
+    "injected": 812,
+    "alerts": 367,
+    "tp": 338,
+    "fp": 29,
+    "fn": 11,
+    "precision": 0.921,
+    "recall": 0.928,
+    "f1": 0.924,
+    "p50_latency_ms": 12820,
+    "batch_f1": 0.967
+  },
+  "series": [
+    {"ts": 1794534900000, "tps": 86.4, "precision": 0.905, "recall": 0.870, "f1": 0.887, "batch_events": 1728},
+    {"ts": 1794534960000, "tps": 94.2, "precision": 0.912, "recall": 0.885, "f1": 0.898, "batch_events": 1884},
+    {"ts": 1794535020000, "tps": 112.8, "precision": 0.901, "recall": 0.898, "f1": 0.899, "batch_events": 2256},
+    {"ts": 1794535080000, "tps": 128.5, "precision": 0.918, "recall": 0.904, "f1": 0.911, "batch_events": 2570},
+    {"ts": 1794535140000, "tps": 118.0, "precision": 0.908, "recall": 0.912, "f1": 0.910, "batch_events": 2360},
+    {"ts": 1794535200000, "tps": 102.3, "precision": 0.915, "recall": 0.918, "f1": 0.916, "batch_events": 2046},
+    {"ts": 1794535260000, "tps": 136.4, "precision": 0.920, "recall": 0.921, "f1": 0.920, "batch_events": 2728},
+    {"ts": 1794535320000, "tps": 144.2, "precision": 0.911, "recall": 0.926, "f1": 0.918, "batch_events": 2884},
+    {"ts": 1794535380000, "tps": 108.7, "precision": 0.903, "recall": 0.922, "f1": 0.912, "batch_events": 2174},
+    {"ts": 1794535440000, "tps": 121.6, "precision": 0.916, "recall": 0.930, "f1": 0.923, "batch_events": 2432},
+    {"ts": 1794535500000, "tps": 98.5, "precision": 0.924, "recall": 0.927, "f1": 0.925, "batch_events": 1970},
+    {"ts": 1794535560000, "tps": 104.1, "precision": 0.921, "recall": 0.928, "f1": 0.924, "batch_events": 2082}
+  ],
+  "sources": [
+    {"source": "binance", "events": 38240, "volume": 7341920.0},
+    {"source": "blockchain", "events": 1135, "volume": 1192.4},
+    {"source": "injector", "events": 812, "volume": 18421050.0}
+  ],
+  "rules": [
+    {"rule": "amount", "alerts": 231, "tp": 208, "fp": 23, "precision": 0.900, "p50_ms": 14225, "batch_precision": 1.0, "batch_recall": 0.917},
+    {"rule": "relay", "alerts": 101, "tp": 95, "fp": 6, "precision": 0.941, "p50_ms": 12820, "batch_precision": 1.0, "batch_recall": 1.0},
+    {"rule": "smurfing", "alerts": 21, "tp": 21, "fp": 0, "precision": 1.0, "p50_ms": 9276, "batch_precision": 1.0, "batch_recall": 1.0},
+    {"rule": "burst", "alerts": 14, "tp": 14, "fp": 0, "precision": 1.0, "p50_ms": 7124, "batch_precision": 1.0, "batch_recall": 1.0}
+  ],
+  "top_entities": [
+    {"entity": "bc1q9sxd7k3p4m2n8v6r5t0w1z8y4c2e9f7h3a5k", "alerts": 6, "rules": ["burst", "smurfing"], "max_amount": 0.78, "tp_count": 6},
+    {"entity": "bc1q4v8m2x9c7n1p5r3t6w0z8y2k4j6h8g0f2d4s", "alerts": 5, "rules": ["relay"], "max_amount": 22.40, "tp_count": 5},
+    {"entity": "bc1q7n3k5p9r1t4v8w2x6y0z3a5c7e9g1j3m5q7u", "alerts": 4, "rules": ["relay", "amount"], "max_amount": 24.85, "tp_count": 4},
+    {"entity": "BTCUSDT", "alerts": 4, "rules": ["amount"], "max_amount": 218450.0, "tp_count": 4},
+    {"entity": "ETHUSDT", "alerts": 3, "rules": ["amount"], "max_amount": 184900.0, "tp_count": 3},
+    {"entity": "bc1qxphxmph0z8e8d6yvygzhwwml3skt2v6e8atkya", "alerts": 2, "rules": ["amount"], "max_amount": 55.01, "tp_count": 0}
+  ],
+  "alerts": [
+    {"alert_id": "a7f1c2e901", "rule": "burst", "entity": "bc1q9sxd7k3p4m2n8v6r5t0w1z8y4c2e9f7h3a5k", "sources": ["injector"], "n_events": 21, "amount_total": 8.42, "max_amount": 0.78, "threshold": null, "latency_ms": 7124, "detected_at": 1794535558000, "is_true_positive": true},
+    {"alert_id": "b4d8e1a302", "rule": "relay", "entity": "bc1q4v8m2x9c7n1p5r3t6w0z8y2k4j6h8g0f2d4s", "sources": ["injector"], "n_events": 2, "amount_total": 44.58, "max_amount": 22.40, "threshold": null, "latency_ms": 11420, "detected_at": 1794535549000, "is_true_positive": true},
+    {"alert_id": "c9e2f5b403", "rule": "amount", "entity": "BTCUSDT", "sources": ["injector"], "n_events": 1, "amount_total": 218450.0, "max_amount": 218450.0, "threshold": 50000.0, "latency_ms": 13180, "detected_at": 1794535541000, "is_true_positive": true},
+    {"alert_id": "d1a6c8e504", "rule": "smurfing", "entity": "bc1q9sxd7k3p4m2n8v6r5t0w1z8y4c2e9f7h3a5k", "sources": ["injector"], "n_events": 10, "amount_total": 0.89, "max_amount": 0.092, "threshold": null, "latency_ms": 9276, "detected_at": 1794535532000, "is_true_positive": true},
+    {"alert_id": "e3b9d0f605", "rule": "amount", "entity": "bc1qxphxmph0z8e8d6yvygzhwwml3skt2v6e8atkya", "sources": ["blockchain"], "n_events": 1, "amount_total": 55.01, "max_amount": 55.01, "threshold": 50.15, "latency_ms": 14650, "detected_at": 1794535518000, "is_true_positive": false},
+    {"alert_id": "f5c1e2a706", "rule": "relay", "entity": "bc1q7n3k5p9r1t4v8w2x6y0z3a5c7e9g1j3m5q7u", "sources": ["injector"], "n_events": 2, "amount_total": 49.42, "max_amount": 24.85, "threshold": null, "latency_ms": 12820, "detected_at": 1794535505000, "is_true_positive": true},
+    {"alert_id": "g8d3f4b807", "rule": "amount", "entity": "ETHUSDT", "sources": ["injector"], "n_events": 1, "amount_total": 184900.0, "max_amount": 184900.0, "threshold": 50000.0, "latency_ms": 14225, "detected_at": 1794535490000, "is_true_positive": true},
+    {"alert_id": "h2e5a6c908", "rule": "burst", "entity": "bc1q2w4e6r8t0y2u4i6o8p0a2s4d6f8g0h2j4k6l", "sources": ["injector"], "n_events": 18, "amount_total": 6.14, "max_amount": 0.64, "threshold": null, "latency_ms": 6840, "detected_at": 1794535472000, "is_true_positive": true}
+  ],
+  "thresholds": [
+    {"asset": "BTCUSDT", "threshold": 12654.32, "quantile": 0.9995, "samples": 105867},
+    {"asset": "ETHUSDT", "threshold": 5143.08, "quantile": 0.9995, "samples": 45615},
+    {"asset": "BNBUSDT", "threshold": 4812.89, "quantile": 0.999, "samples": 11948},
+    {"asset": "SOLUSDT", "threshold": 8267.90, "quantile": 0.999, "samples": 11203},
+    {"asset": "BTC", "threshold": 50.15, "quantile": 0.995, "samples": 6678},
+    {"asset": "XRPUSDT", "threshold": 7350.96, "quantile": 0.999, "samples": 6124}
+  ]
+}
