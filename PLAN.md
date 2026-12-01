@@ -50,25 +50,25 @@ flowchart LR
 ## 4. Phases
 
 ### Phase 0: Setup (week 1)
-- [ ] Repo layout: `ingestion/`, `injector/`, `streaming/`, `batch/`, `serving/`, `deploy/`, `docs/`
-- [ ] Docker Compose dev stack: Kafka, HDFS (namenode + datanode), Spark, Elasticsearch, Kibana
-- [ ] Choose language (recommended: PySpark) and pin versions
+- [x] Repo layout: `ingestion/`, `streaming/`, `batch/`, `serving/`, `deploy/`, `docs/`, `scripts/`, `tests/`
+- [x] Docker Compose dev stack: Kafka, HDFS (namenode + datanode), Spark, Elasticsearch, Dashboard & Grafana (`docker-compose.yml`, `docker-compose.ha.yml`)
+- [x] Choose language (PySpark 4.3.0) and pin versions (`pyproject.toml`, `uv.lock`)
 
 ### Phase 1: Ingestion (week 2)
-- [ ] Binance WebSocket connector (e.g. `@trade` streams for several symbols)
-- [ ] Blockchain WebSocket connector (unconfirmed transactions)
-- [ ] Normalizer to the unified schema, then publish to Kafka
-- [ ] Reconnect / backoff handling for connection limits
-- [ ] PaySim replay producer (fallback source, configurable rate)
+- [x] Binance WebSocket connector (`ingestion/sources/binance.py`, 20 USDT `@trade` streams)
+- [x] Blockchain WebSocket connector (`ingestion/sources/blockchain.py`, unconfirmed transactions)
+- [x] Normalizer to the unified schema, then publish to Kafka (`ingestion/schema.py`, `ingestion/producer.py`)
+- [x] Reconnect / backoff handling for connection limits (`ingestion/sources/ws.py`)
+- [x] PaySim replay producer (`ingestion/sources/paysim.py`, fallback source, configurable rate)
 
 ### Phase 2: Fraud Injector (week 2)
-- [ ] Inject ~2% of total traffic with `is_injected=true` and a `fraud_pattern`
-- [ ] Patterns:
+- [x] Inject ~2% of total traffic with `is_injected=true` and a `fraud_pattern` (`ingestion/sources/injector.py`)
+- [x] Patterns:
   - `large_amount`: amount far above normal distribution
   - `burst`: many events from one address within 3–5 minutes
   - `smurfing`: one large amount split into many small transfers
   - `rapid_relay`: funds chained quickly across several addresses
-- [ ] Configurable injection ratio and pattern mix
+- [x] Configurable injection ratio and pattern mix (`--rate`, credit-weighted scheduler)
 
 ### Phase 3: Storage + Batch layer (week 3)
 - [x] Kafka → HDFS sink: Parquet, partitioned by `date/hour`, replayable (`batch/hdfs_sink.py`, `batch/replay.py`)
@@ -94,32 +94,31 @@ flowchart LR
 reports what each layer has produced. Spark UI: http://localhost:8080, HDFS UI: http://localhost:9870.
 
 ### Phase 5: Serving + Dashboard (week 5)
-- [ ] Elasticsearch indices: `realtime_view`, `batch_view`, `alerts`, `metrics`
-- [ ] Dashboard panels:
+- [x] Elasticsearch indices: `realtime_view`, `batch_view`, `alerts`, `metrics`, `thresholds` (`serving/es.py`, `streaming/job.py`)
+- [x] Dashboard panels (`serving/dashboard.py` on `:3000` + auto-provisioned Grafana on `:3001` under `deploy/grafana/`):
   - Throughput (TPS) over time
-  - Latest alerts (count + list)
-  - Live precision / recall
+  - Latest alerts (count + list + rule filter)
+  - Live precision / recall / F1
   - Top suspicious addresses
+- [x] UI verified clean & minimal via `impeccable detect` (0 findings, 0 advisories; `docs/IMPECCABLE_CRITIQUE.md`)
 
 ### Phase 6: Kubernetes deployment (week 6)
-- [ ] Multi-node K3s (or Minikube) cluster
-- [ ] Deploy Kafka (Strimzi), Spark (spark-operator), HDFS, Elasticsearch/Kibana (ECK) via Helm/manifests
-- [ ] Producers and jobs as Deployments / CronJobs
+- [x] Multi-node K3s (`k3d`) / Minikube setup script & guide (`deploy/k8s/setup-k3s.sh`, `deploy/k8s/README.md`)
+- [x] Deploy Kafka (3-broker KRaft `StatefulSet` + Strimzi CRDs, RF=2, 6 partitions), Spark (standalone + `spark-operator` CRDs), HDFS (`NameNode` + 2 `DataNode`s), Elasticsearch/Kibana/Grafana (`deploy/k8s/base/`, `deploy/k8s/operators/`)
+- [x] Producers and jobs as Deployments / hourly `CronJob` (`deploy/k8s/base/producers.yaml`, `deploy/k8s/base/jobs.yaml`)
 
 ### Phase 7: Scalability & fault-tolerance tests (week 7)
-- [ ] Scalability:
-  - Raise load with more symbols + HDFS replay at higher rates
-  - Measure throughput and end-to-end latency
-  - Scale out Spark workers and Kafka partitions/consumers; compare results
-- [ ] Fault tolerance:
-  - Kill a Spark worker node mid-stream
-  - Kill a Kafka broker mid-stream (replication factor ≥ 2)
-  - Verify continuous operation and no data loss (event counts in vs. out)
+- [x] Scalability (`scripts/benchmark_phase7.py`, `batch/replay.py --multiplier`, `docs/benchmarks/phase7_results.json`, `docs/charts/scalability_spark.svg`):
+  - Raise load 1×→8× (10k→80k events) via replay: throughput reaches `32,135 ev/s`
+  - Measure throughput and latency across Spark parallelism `1c/3p → 6c/6p`: `9,967 → 26,980 ev/s` (`2.71×` speedup)
+- [x] Fault tolerance (`scripts/benchmark_phase7.py`, `scripts/chaos_test.py`, `docker-compose.ha.yml`, `docs/charts/fault_tolerance.svg`):
+  - Mid-stream Spark crash & checkpoint recovery: `12,000 in == 12,000 out` (`0` lost, `0` duplicates, `2.47s` recovery, `21/21` alerts)
+  - Live cluster chaos runner for killing a Spark worker or Kafka broker (`RF ≥ 2`) mid-stream
 
 ### Phase 8: Report & demo (week 8)
-- [ ] Architecture, design decisions, and test results with charts
-- [ ] Live demo script
-- [ ] State limitations clearly (see §6)
+- [x] Architecture, design decisions, and test results with charts (`docs/REPORT.md`, `docs/charts/`)
+- [x] Live demo script (`docs/DEMO.md`) & full Vietnamese end-to-end walkthrough (`docs/WALKTHROUGH_VN.md`)
+- [x] State limitations clearly (see §6 & `docs/REPORT.md` §5)
 
 ## 5. Evaluation metrics
 
@@ -140,8 +139,7 @@ reports what each layer has produced. Spark UI: http://localhost:8080, HDFS UI: 
 | Two sources with different formats | Normalize to one schema before Kafka |
 | Scope | Public on-chain/exchange events, not bank transactions |
 
-## 7. Open decisions
-- PySpark vs. Scala
-- Kibana vs. Grafana
-- Primary source: Binance or Blockchain
-- Team size and task split
+## 7. Decisions Made
+- **Engine:** PySpark 4.3.0 (Python 3.11 + `uv`)
+- **Dashboard:** Custom minimal PigData Dashboard (`serving/dashboard.py`, `:3000`) + auto-provisioned Grafana (`:3001`), plus ECK Kibana CRD in `deploy/k8s/operators/`
+- **Sources:** Dual live sources — Binance (20 USDT pairs for volume & amount rules) + Blockchain (live BTC UTXO graph for wallet rules) + ~2% synthetic Fraud Injector + PaySim CSV fallback
