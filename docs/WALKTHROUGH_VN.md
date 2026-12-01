@@ -1,10 +1,11 @@
-# Walkthrough Toàn tập Pipeline PigData — Bản "Chống Sấy" Chi tiết Nhất (IT4931)
+# Walkthrough Toàn tập Pipeline PigData — Bản "Chống Sấy" Từ Con Số 0 (IT4931)
 
-> **Mục đích tài liệu:** Đây là cẩm nang giải phẫu **toàn bộ đồ án PigData từ Phase 0 đến Phase 8** ở mức **từng file mã nguồn, từng dòng logic PySpark/Kafka/HDFS/Elasticsearch/Kubernetes, từng gói tin JSON biến đổi qua 6 chặng, cơ chế lý thuyết Big Data bên dưới**, kèm **Sổ tay tác chiến mở code tại chỗ** và **Ngân hàng 45 câu hỏi "chống sấy"** từ cơ bản đến xoáy sâu nhất.
+> **Mục đích tài liệu:** Đây là cẩm nang giải thích **toàn bộ đồ án PigData từ Phase 0 đến Phase 8 + Spark MLlib** theo lộ trình từ dễ đến sâu: bắt đầu bằng **bản tiếng Việt bình dân không thuật ngữ + từ điển giải ngố 74 khái niệm**, tiếp nối bằng **kiến trúc chi tiết**, **truy vết 2 gói tin thật**, **giải phẫu từng file mã nguồn**, **sổ tay tác chiến mở code tại chỗ** và **Ngân hàng 52 câu hỏi phản biện**.
 
 ---
 
 ## Mục lục
+- [Phần 0 · Hiểu cả hệ thống từ con số 0 & Từ điển 74 thuật ngữ bình dân](#phần-0--hiểu-cả-hệ-thống-từ-con-số-0--từ-điển-74-thuật-ngữ-bình-dân)
 - [Phần 1 · Bản đồ Toàn cảnh: Kiến trúc, Container, Port & File](#phần-1--bản-đồ-toàn-cảnh-kiến-trúc-container-port--file)
 - [Phần 2 · Truy vết 2 Gói tin Thật Xuyên suốt từ WebSocket tới Dashboard UI](#phần-2--truy-vết-2-gói-tin-thật-xuyên-suốt-từ-websocket-tới-dashboard-ui)
 - [Phần 3 · Giải phẫu Chi tiết Từng Tầng & Từng File Mã nguồn (Line-by-Line + Lý thuyết Bên dưới)](#phần-3--giải-phẫu-chi-tiết-từng-tầng--từng-file-mã-nguồn)
@@ -14,9 +15,117 @@
   - [3.4. Tầng Storage & Batch Layer — HDFS Parquet, F1-Tuning & Replay (`batch/`)](#34-tầng-storage--batch-layer--hdfs-parquet-f1-tuning--replay-batch)
   - [3.5. Tầng Serving — Elasticsearch 5 Index, Dashboard UI & Grafana (`serving/`, `deploy/grafana/`)](#35-tầng-serving--elasticsearch-5-index-dashboard-ui--grafana-serving-deploygrafana)
   - [3.6. Hạ tầng Triển khai — Docker Compose Dev/HA & Kubernetes (`deploy/k8s/`)](#36-hạ-tầng-triển-khai--docker-compose-devha--kubernetes-deployk8s)
-  - [3.7. Thực nghiệm Mở rộng, Chịu lỗi & 62 Automated Tests (`scripts/`, `tests/`)](#37-thực-nghiệm-mở-rộng-chịu-lỗi--62-automated-tests-scripts-tests)
+  - [3.7. Thực nghiệm Mở rộng, Chịu lỗi & 66 Automated Tests (`scripts/`, `tests/`)](#37-thực-nghiệm-mở-rộng-chịu-lỗi--66-automated-tests-scripts-tests)
+  - [3.8. Tầng Machine Learning — Spark MLlib (`batch/ml.py` + Query #5 `ml`)](#38-tầng-machine-learning--spark-mllib-batchmlpy--query-5-ml)
 - [Phần 4 · Sổ tay Tác chiến Bảo vệ Trực tiếp (Live Defense Playbook)](#phần-4--sổ-tay-tác-chiến-bảo-vệ-trực-tiếp-live-defense-playbook)
-- [Phần 5 · Ngân hàng 45 Câu hỏi "Chống Sấy" (Chia 6 Nhóm, Có Bẫy & Số liệu Chứng minh)](#phần-5--ngân-hàng-45-câu-hỏi-chống-sấy)
+- [Phần 5 · Ngân hàng 52 Câu hỏi "Chống Sấy" (Chia 7 Nhóm, Có Bẫy & Số liệu Chứng minh)](#phần-5--ngân-hàng-52-câu-hỏi-chống-sấy)
+
+---
+
+## Phần 0 · Hiểu cả hệ thống từ con số 0 & Từ điển 74 thuật ngữ bình dân
+
+### 0.1. Bức tranh toàn cảnh trong 2 phút (Không dùng thuật ngữ khó)
+
+Hãy tưởng tượng **PigData giống như phòng an ninh chống gian lận của một ngân hàng rất đông khách**, mỗi giây có hàng chục đến hàng chục nghìn giao dịch chảy qua. Một nhân viên ngồi xem bằng mắt hay một chương trình Python đơn lẻ sẽ lập tức quá tải hoặc sập khi khách đông đột biến. Vì vậy, chúng ta chia phòng an ninh này thành **6 bộ phận chuyên biệt**:
+
+1. **Cửa nhận dữ liệu (`Ingestion`):** Giống các máy ghi nhận giao dịch quẹt thẻ liên tục từ bên ngoài (sàn Binance + mạng Bitcoin), kèm thêm một **"diễn viên đóng vai kẻ gian" (`Fraud Injector`)** thỉnh thoảng trà trộn ~2% giao dịch gian lận có đánh dấu sẵn để ta tự đo xem đội bảo vệ bắt giỏi hay dở. Mọi giao dịch dù đến từ đâu đều được chép lại vào **cùng 1 mẫu phiếu chuẩn gồm 10 ô** (`Schema`).
+2. **Băng chuyền xếp hàng (`Apache Kafka`):** Thay vì đổ thẳng giao dịch vào máy tính phân tích (dễ nghẽn hoặc mất dữ liệu khi máy phân tích khởi động lại), tất cả phiếu được đặt lên **băng chuyền 3 làn chạy song song**. Điểm đặc biệt: băng chuyền **không xóa phiếu khi có người đọc** — nên 2 bộ phận phía sau có thể tự do đọc cùng 100% dữ liệu ở tốc độ khác nhau.
+3. **Nhà kho lưu hồ sơ gốc (`HDFS` + `Parquet`):** Bộ phận thủ kho (`hdfs-sink`) cứ 30 giây gom phiếu trên băng chuyền cất vào kho lưu trữ lâu dài, xếp gọn theo ngăn `ngày/giờ` và nén theo cột (`Parquet`) để sau này tìm siêu nhanh và **không bao giờ sửa hay xóa dữ liệu gốc**.
+4. **Đội bảo vệ soi trực tiếp (`Spark Speed Layer`):** Cứ 10 giây đọc ngay phiếu mới trên băng chuyền để hú còi báo động tức thì nếu thấy 1 trong 4 dấu hiệu bất thường (**chuyển cục tiền quá lớn**, **bắn dồn dập nhiều lần**, **chia nhỏ tiền đều tăm tắp**, **chuyền tay rửa tiền qua nhiều ví trong 60 giây**) **HOẶC** bị **trợ lý AI (`Spark MLlib`)** chấm điểm nguy cơ gian lận cao (`>= 65%`).
+5. **Phòng phân tích tổng kết cuối giờ (`Batch Layer` + `Spark MLlib`):** Mỗi tiếng 1 lần, phòng này mở toàn bộ hồ sơ 24 giờ qua trong kho HDFS ra xem lại: tính toán lại **ngưỡng tiền bao nhiêu là hợp lý nhất** cho từng đồng coin (để không bắt oan cá voi thật), đồng thời **huấn luyện lại bộ não AI (`RandomForest`)** trên dữ liệu mới nhất. Sau đó, phòng này tự gửi "ngưỡng mới" (5 phút cập nhật 1 lần) và "não AI mới" (15 phút cập nhật 1 lần) ngược lại cho Đội bảo vệ trực tiếp → tạo thành **2 vòng tự cải thiện khép kín**.
+6. **Sổ tra cứu & Màn hình giám sát (`Elasticsearch` + `Dashboard` + `Grafana`):** Mọi còi báo động, điểm số chính xác (`Precision / Recall / F1`) và lưu lượng đều được ghi vào công cụ tra cứu nhanh (`Elasticsearch`) để hiện lên **Màn hình giám sát (`Dashboard :3000`)** cho người vận hành xem và lọc ngay lập tức. Toàn bộ 6 bộ phận được đóng gọn trong các "thùng hàng tiêu chuẩn" (`Docker`) và có thể chạy rải đều trên nhiều máy chủ chống sập (`Kubernetes K3s`).
+
+---
+
+### 0.2. Từ điển "Giải ngố" 74 thuật ngữ & khái niệm cốt lõi (Tra nhanh theo tầng)
+
+#### Nhóm 1 · Kiến trúc & Tư duy Big Data
+- **Big Data Pipeline (Dây chuyền dữ liệu lớn):** Chuỗi nhiều bước nối tiếp nhau (thu thập → xếp hàng → lưu kho / phân tích → hiển thị) được thiết kế để chịu được lưu lượng lớn và tự phục hồi khi có máy hỏng.
+- **Near Real-time (Gần thời gian thực):** Phát hiện và báo động chỉ sau vài giây kể từ khi giao dịch phát sinh (trong PigData trung vị là `7.1–14.2 giây`).
+- **Lambda Architecture (Kiến trúc Lambda):** Mô hình chia hệ thống làm **2 nhánh song song** cùng đọc chung 1 nguồn dữ liệu: **Speed Layer** (nhanh, báo động ngay trong vài giây) và **Batch Layer** (chậm hơn, mỗi giờ đọc toàn bộ lịch sử để tính thật chuẩn và hiệu chỉnh lại nhánh nhanh).
+- **Speed Layer (Tầng Tốc độ):** Nhánh xử lý tức thời chạy 24/7 trên luồng dữ liệu đang chảy (Spark Structured Streaming), nhiệm vụ là hú còi cảnh báo sớm nhất có thể.
+- **Batch Layer (Tầng Xử lý theo lô):** Nhánh xử lý định kỳ (mỗi giờ 1 lần) đọc toàn bộ dữ liệu lịch sử từ HDFS để tính báo cáo chính xác, tối ưu ngưỡng tiền và huấn luyện lại mô hình AI.
+- **Serving Layer (Tầng Phục vụ):** Nơi tổng hợp kết quả từ cả Speed Layer và Batch Layer (Elasticsearch) để web Dashboard và Grafana truy vấn hiển thị trong vài mili-giây.
+- **Hybrid Detection (Phát hiện lai Rule + ML):** Chạy song song **Luật cứng** (dễ giải thích, độ chuẩn 98.1%) và **AI Học máy Spark MLlib** (linh hoạt, tóm gọn các ca cố tình lách ngay dưới ngưỡng cứng, đẩy tỷ lệ bắt trúng lên 100%).
+- **Closed Feedback Loop (Vòng phản hồi kín):** Cơ chế hệ thống tự học và tự nâng cấp mình mà không cần con người sửa code bằng tay: Batch Layer tính ngưỡng mới → ghi lên ES → Speed Layer tự nạp lại mỗi 5 phút; Batch Layer huấn luyện mô hình AI mới → lưu xuống HDFS → Speed Layer tự nạp lại mỗi 15 phút.
+
+#### Nhóm 2 · Nguồn dữ liệu & Kịch bản gian lận
+- **Ingestion (Tầng Thu thập):** Các chương trình kết nối ra nguồn dữ liệu ngoài (sàn giao dịch, mạng blockchain), chuẩn hóa dữ liệu về 1 định dạng chung rồi đẩy vào Kafka.
+- **WebSocket (`wss://`):** Kết nối mạng 2 chiều giữ mở liên tục như một cuộc gọi điện thoại đang nối máy — máy chủ có giao dịch mới là đẩy xuống ngay tức thì, khác với HTTP phải hỏi từng lần.
+- **`@trade` (Binance trade stream):** Luồng dữ liệu công khai của sàn Binance phát trực tiếp từng lệnh mua/bán vừa khớp xong của 20 đồng tiền điện tử phổ biến.
+- **UTXO & Bitcoin Mempool:** Trong Bitcoin, một giao dịch thường lấy 1 "tờ tiền" lớn thanh toán rồi tự trả phần **tiền thừa về lại chính ví của người gửi** (gọi là self-change, chiếm ~37% số giao dịch — giống đưa 500k mua món 100k rồi nhận lại 400k); **Mempool** là phòng chờ chứa các giao dịch mới phát ra đang đợi thợ đào đóng vào khối.
+- **Bech32 (`bc1q...`):** Định dạng địa chỉ ví Bitcoin hiện đại bắt đầu bằng `bc1q`, được Fraud Injector dùng để tạo địa chỉ ví giả lập giống hệt thực tế.
+- **Exponential Backoff & Mirror:** Khi mất mạng, chương trình chờ 1s → 2s → 4s → ... tối đa 30s rồi mới kết nối lại (tránh spam sập máy chủ) và tự xoay sang máy chủ dự phòng (**mirror**).
+- **Schema (Lược đồ 10 trường):** Khuôn mẫu cố định quy định mọi sự kiện đều phải có đúng 10 cột (`event_id`, `timestamp`, `source`, `sender`, `receiver`, `amount`, `price`, `type`, `is_injected`, `fraud_pattern`).
+- **Fraud Injector (Bộ tiêm gian lận):** Thành phần tự tạo ~2% giao dịch gian lận giả lập theo 4 kịch bản rõ ràng trộn chung vào luồng thật, có gắn nhãn đáp án để đo đạc khách quan `Precision / Recall / F1`.
+- **4 kịch bản gian lận (`large_amount`, `burst`, `smurfing`, `rapid_relay`):** (1) **Large Amount**: 1 giao dịch số tiền khổng lồ vượt ngưỡng; (2) **Burst**: 1 ví bắn dồn dập 15–25 lệnh trong vài giây; (3) **Smurfing**: chia nhỏ tiền thành 8–12 khoản gần bằng nhau tăm tắp để lách luật; (4) **Rapid Relay**: chuyền tiền liên hoàn qua 4–6 ví trung gian trong vài giây để rửa tiền.
+- **PaySim:** Bộ dữ liệu mô phỏng giao dịch tiền di động kinh điển trong nghiên cứu chống gian lận, dùng làm nguồn phát lại dự phòng khi thuyết trình không có Internet.
+- **Weighted Deficit/Credit Round-Robin:** Thuật toán chia lượt phát sinh kịch bản gian lận sao cho **tỷ lệ số giao dịch** đúng bằng mục tiêu (`35% / 25% / 25% / 15%`), vì 1 vụ Burst gồm 20 giao dịch còn 1 vụ Large Amount chỉ gồm 1 giao dịch.
+
+#### Nhóm 3 · Hàng đợi tin nhắn — Apache Kafka
+- **Message Queue / Apache Kafka:** "Băng chuyền trung chuyển" siêu nhanh và bền bỉ đứng giữa nguồn phát và bộ xử lý, giúp chống quá tải khi lưu lượng tăng đột ngột và tách rời các tầng không phụ thuộc trực tiếp vào nhau.
+- **Producer / Consumer:** **Producer** là bên đẩy dữ liệu vào Kafka (các container `ingest-*`); **Consumer** là bên đọc dữ liệu từ Kafka ra xử lý (`hdfs-sink` và `speed-layer`).
+- **Topic:** Tên của 1 dòng sự kiện logic trong Kafka (PigData dùng chung 1 topic tên là `transactions`).
+- **Partition (Phân vùng):** Một Topic được chia thành nhiều làn song song (3 làn ở Dev, 6 làn ở HA/K8s) để nhiều máy/nhân Spark có thể đọc và xử lý đồng thời.
+- **Partition Key & Murmur2:** Khóa định tuyến quyết định gói tin rơi vào làn nào nhờ thuật toán băm `murmur2`: cùng khóa chắc chắn rơi vào cùng 1 làn và giữ đúng thứ tự trước-sau.
+- **Data Skew (Lệch tải phân vùng):** Tình trạng tải phân bố không đều (trước khi sửa, `BTCUSDT` + `ETHUSDT` dồn 85.2% tin vào riêng Partition 2 khiến 2 làn kia rảnh rỗi); sửa bằng cách băm `event_id` cho Binance giúp 3 làn đều tăm tắp `34% / 33% / 33%`.
+- **Offset:** Số thứ tự tăng dần (`0, 1, 2...`) của từng bản tin trong một Partition. Kafka giữ bản tin trên đĩa chứ không xóa ngay sau khi đọc, nên mỗi Consumer chỉ cần nhớ số offset mình đang đọc tới.
+- **Broker:** Một máy chủ Kafka thực sự lưu trữ các Partition và phục vụ yêu cầu đọc/ghi.
+- **KRaft (Kafka Raft):** Chế độ hiện đại của Kafka 4.x giúp cụm broker tự đồng bộ metadata và bầu thủ lĩnh bằng giao thức Raft mà không cần cài thêm cụm ZooKeeper rườm rà.
+- **Replication Factor (`RF`):** Số bản sao của mỗi Partition nằm trên các Broker khác nhau (`RF=1` không có bản dự phòng; `RF=2` hoặc `3` giúp chết 1 máy vẫn còn nguyên dữ liệu).
+- **ISR & `min.insync.replicas`:** **ISR** (In-Sync Replicas) là tập các máy sao lưu đang chép kịp thời với máy chính; **`min.insync.replicas=2`** quy định phải có ít nhất 2 máy lưu xong mới được báo ghi thành công.
+- **`acks=all` & Idempotence (Lũy đẳng):** Producer chỉ yên tâm khi toàn bộ máy trong ISR đã xác nhận lưu xong (`acks=all`), đồng thời gắn số thứ tự gói tin (`enable_idempotence`) để nếu mạng lag gửi lại thì Kafka tự loại bản trùng.
+- **`linger_ms` (`20ms`):** Producer chờ nhẹ 20 mili-giây để gom nhiều tin lẻ thành 1 gói mạng lớn trước khi gửi, tăng tốc thông lượng gấp nhiều lần.
+- **Định lý CAP (`CP` vs `AP`):** Khi cụm máy chủ bị đứt mạng/sập node, hệ thống phân tán chỉ được chọn 1 trong 2: **CP** (nhất quán & không mất dữ liệu, chấp nhận tạm dừng ghi khi thiếu máy — cấu hình HA mặc định `RF=2, min.ISR=2`) hoặc **AP** (ưu tiên ghi liên tục). Muốn vừa chịu chết 1 máy vừa ghi liên tục thì nâng lên `RF=3, min.ISR=2`.
+
+#### Nhóm 4 · Xử lý luồng — Apache Spark
+- **Apache Spark & Structured Streaming:** Hệ thống tính toán phân tán xử lý lượng dữ liệu lớn trên nhiều lõi CPU/nhiều máy; **Structured Streaming** cho phép viết code xử lý luồng dữ liệu vô tận y hệt viết câu truy vấn bảng SQL bình thường.
+- **Spark Driver vs Spark Executor (JVM):** **Driver** (`speed-layer`) là "não điều phối" chạy code Python `main()`, giữ các bộ nhớ đệm (`LiveScore`, `ThresholdCache`, `ModelCache`); **Executor** (`spark-worker`) là các tiến trình Java (**JVM**) thực sự kéo dữ liệu từ Kafka và chia nhau chạy tính toán song song.
+- **Micro-batch & Trigger (`10s` / `30s`):** Spark không xử lý lẻ từng gói tin mà cứ mỗi nhịp **Trigger** (`10 giây` cho Speed Layer, `30 giây` cho HDFS Sink) gom toàn bộ tin vừa đến thành 1 mẻ nhỏ để xử lý rất hiệu quả.
+- **Sliding Window (`5m / 1m`):** Khung thời gian dài **5 phút** trượt tiến lên từng nấc **1 phút** (`[10:00–10:05)`, `[10:01–10:06)`...), dùng để đếm tổng số lệnh của 1 ví trong 5 phút gần nhất.
+- **Watermark (`2m`):** Mốc thời gian `max_event_time - 2 phút`. Gói tin đến muộn do lag mạng trong vòng 2 phút vẫn được nhận; quá mốc này Spark sẽ đóng sổ và **dọn sạch trạng thái cũ khỏi RAM** để không bị tràn bộ nhớ.
+- **State Store:** Bộ nhớ tạm trong RAM của Spark giữ số liệu cộng dồn (số lệnh, số ví nhận, độ lệch chuẩn...) của các cửa sổ đang mở.
+- **`outputMode` (`update` vs `append`):** **`update`** xuất ngay dòng cảnh báo ở nhịp 10s đầu tiên ngay khi cửa sổ vừa vượt ngưỡng (nên báo động chỉ mất ~7s dù cửa sổ rộng 5 phút); **`append`** chỉ xuất duy nhất 1 lần sau khi cửa sổ đã chốt hẳn qua Watermark.
+- **Broadcast Join vs Shuffle Join:** Khi nối luồng giao dịch khổng lồ với bảng 22 ngưỡng tiền nhỏ xíu (~2 KB), **Broadcast Join** gửi thẳng bản sao 2 KB đó cho từng Executor tự nối tại chỗ (**0 tốn băng thông mạng**), tránh **Shuffle Join** phải bắn tung hàng trăm nghìn giao dịch qua mạng.
+- **Self-Join (Tự nối luồng):** Tự ghép luồng giao dịch với chính nó để tìm cặp (giao dịch A gửi tiền VÀO ví X → giao dịch B ví X chuyển tiền RA trong vòng 60 giây) nhằm phát hiện rửa tiền Rapid Relay.
+- **Checkpoint & WAL (Write-Ahead Log):** Thư mục trên HDFS ghi lại chính xác vị trí offset Kafka đã xử lý và đã hoàn thành (WAL = sổ ghi trước khi làm). Nếu container Spark sập đột ngột, bật lại sẽ đọc Checkpoint chạy tiếp đúng từ chỗ dở — **0 mất tin, 0 xử lý thiếu**.
+- **OOM (Out Of Memory):** Lỗi chương trình ngốn vượt quá giới hạn RAM nên bị hệ điều hành giết ngang (phòng tránh bằng Watermark 2m, unpersist cache và giới hạn heap).
+- **Event Time vs Processing Time:** **Event Time** là thời điểm giao dịch thực sự xảy ra (do Binance/Bitcoin đóng dấu); **Processing Time** là giờ đồng hồ trên máy mình lúc nhận được tin. Luôn phải tính cửa sổ theo Event Time để mạng lag hay chạy `replay.py` vẫn cho kết quả đúng hệt nhau.
+- **ANSI Mode (Spark 4):** Chế độ kiểm tra nghiêm ngặt mặc định từ Spark 4.0: bắt lỗi ngay khi tràn số nguyên 32-bit hay chia 0 thay vì âm thầm tạo ra số sai (nên code phải dùng `F.timestamp_millis` thay vì ép kiểu `int`).
+
+#### Nhóm 5 · Lưu trữ phân tán — HDFS & Parquet
+- **HDFS (Hadoop Distributed File System):** Hệ thống lưu trữ tệp phân tán có thể mở rộng ra hàng trăm ổ đĩa/máy chủ, dùng làm kho dữ liệu gốc (**Master Dataset**) của Kiến trúc Lambda.
+- **NameNode vs DataNode:** **NameNode** là "thủ thư" chỉ lưu cây thư mục và bản đồ xem mảnh dữ liệu nằm ở đâu; **DataNode** là "nhà kho" trực tiếp giữ các khối dữ liệu thực trên ổ cứng.
+- **Parquet & Snappy:** Định dạng tệp lưu dữ liệu **theo cột** (tất cả giá trị cột `amount` nằm sát nhau, cột `asset` nằm sát nhau) kết hợp thuật toán nén nhẹ **Snappy**, vừa gọn dung lượng vừa tăng tốc đọc phân tích gấp nhiều lần so với file văn bản JSON/CSV.
+- **Partition Pruning & Column Pruning:** Hai kỹ thuật tăng tốc cốt lõi của Big Data: **Partition Pruning** bỏ qua toàn bộ thư mục `date/hour` nằm ngoài 24 giờ gần nhất; **Column Pruning** chỉ đọc đúng 4/15 cột cần dùng trong file Parquet.
+- **Small Files Problem (Bài toán quá nhiều file nhỏ):** Vì mỗi file trên HDFS đều tốn bộ nhớ RAM trên NameNode để lập mục lục, ghi hàng triệu file vài KB sẽ làm tràn RAM NameNode → nên `hdfs-sink` gom 30 giây mới ghi 1 file Parquet lớn.
+- **Append-only / Immutable (Bất biến):** Dữ liệu gốc ghi xuống HDFS chỉ được thêm mới, không bao giờ sửa đè hay xóa — nhờ vậy nếu nâng cấp luật hay đổi mô hình AI, ta luôn có thể tính lại toàn bộ lịch sử từ đầu.
+- **Replay (Phát lại dữ liệu):** Script `batch/replay.py` đọc lại dữ liệu thật đã lưu trong HDFS, dịch mốc thời gian về hiện tại (`--shift-to-now`) và bơm lại vào Kafka với tốc độ tăng `1× → 8×` để kiểm tra khả năng chịu tải của hệ thống.
+
+#### Nhóm 6 · Đo lường & Machine Learning (Spark MLlib)
+- **Ground Truth (Nhãn chuẩn / Đáp án gốc):** Cờ `is_injected` xác nhận sự kiện nào thực sự là gian lận. Cờ này chỉ dùng để chấm điểm và làm nhãn `y` khi huấn luyện AI — tuyệt đối không được dùng trong điều kiện luật hay đầu vào dự đoán.
+- **TP / FP / FN:** Ba ô cốt lõi để chấm điểm hệ thống cảnh báo: **TP (True Positive)** = báo động đúng kẻ gian; **FP (False Positive)** = báo động oan người bình thường; **FN (False Negative)** = bỏ lọt kẻ gian không báo.
+- **Precision (Độ chuẩn xác = `TP / (TP + FP)`):** Trong số tất cả cảnh báo phát ra, bao nhiêu % là gian lận thật. Precision cao giúp chuyên viên không bị "ngợp" trong biển báo động giả.
+- **Recall (Độ phủ = `TP / (TP + FN)`):** Trong số tất cả các vụ gian lận thực sự xảy ra, hệ thống bắt trúng được bao nhiêu %. Recall cao giúp không bỏ lọt tội phạm.
+- **F1-Score (`2 × P × R / (P + R)`):** Điểm tổng hợp cân bằng giữa Precision và Recall. Muốn F1 cao thì cả 2 chỉ số phải cùng tốt — dùng làm thước đo chuẩn để chọn ngưỡng tiền và chọn mô hình AI.
+- **Alert-level Precision vs Incident-level Recall:** Precision đếm trên từng cảnh báo lẻ (vì mỗi cảnh báo là 1 lần chuyên viên phải kiểm tra), còn Recall gom mọi giao dịch của cùng 1 vụ tấn công về 1 mã `incident_key` (để 1 vụ Burst 20 lệnh không có trọng số gấp 20 lần 1 vụ Large Amount 1 lệnh).
+- **Quantile / Phân vị (`p99.5`, `p99.99`):** Mức ngưỡng cắt theo phần trăm dữ liệu: `p99.5` nghĩa là 99.5% giao dịch sạch nằm dưới ngưỡng và **0.5% giao dịch sạch vẫn vượt qua** (trên 233,239 giao dịch/giờ, 0.5% chính là ~1,166 báo động giả!).
+- **CV (Coefficient of Variation = Hệ số biến thiên):** Tỷ số `độ lệch chuẩn / trung bình` (`std / avg`). Nếu kẻ gian chia nhỏ tiền thành các khoản gần bằng nhau (`0.088, 0.091, 0.089 BTC`) thì CV cực nhỏ (`<= 0.10`), đúng cho mọi đơn vị tiền tệ.
+- **Spark MLlib & Feature (Đặc trưng hành vi):** **Spark MLlib** là thư viện học máy phân tán chạy trực tiếp trong Spark; **Feature** là 11 chỉ số mô tả hành vi giao dịch (quy mô tiền, tỷ lệ so với ngưỡng, tần suất gửi, số ví nhận, độ đều CV, tự chuyển tiền thừa, chênh lệch rửa tiền...) làm đầu vào cho mô hình học.
+- **Data Leakage (Rò rỉ đáp án):** Sai lầm phổ biến nhất trong ML khi vô tình đưa cột tiết lộ đáp án (như `source="injector"` hay `event_id` chứa chữ `burst`) vào danh sách Feature — làm mô hình đạt điểm giả 100% lúc thi nhưng vô dụng ngoài đời.
+- **Class Imbalance & `class_weight`:** Vì giao dịch gian lận chỉ chiếm ~2–3%, mô hình rất dễ "lười" đoán mọi thứ đều sạch để đạt 97% độ đúng. Ta gắn trọng số phạt nặng hơn (`class_weight = min(sạch / gian_lận, 25.0)`) để buộc mô hình phải nghiêm túc học cách nhận diện gian lận.
+- **Train / Test Holdout & Incident-Grouped Split:** Tách 80% dữ liệu để huấn luyện và giấu 20% chưa từng thấy để thi thật; gom theo `incident_key` trước khi chia để các lệnh của cùng 1 vụ gian lận không bị xé đôi nửa học nửa thi.
+- **RandomForest, GBT & AUC-ROC / AUC-PR:** **RandomForest** là hội đồng 40 cây quyết định bỏ phiếu độc lập; **GBT (Gradient Boosted Trees)** là 30 cây học nối tiếp, cây sau tập trung sửa lỗi của cây trước. **AUC-ROC** và **AUC-PR** đo chất lượng phân tách kẻ gian trên mọi mức ngưỡng xác suất (0–100%), trong đó **AUC-PR** là thước đo khắt khe và đáng tin cậy nhất cho bài toán gian lận mất cân bằng.
+
+#### Nhóm 7 · Tầng Serving, Dashboard & Hạ tầng Docker / Kubernetes
+- **Elasticsearch (Index, Document, Keyword, Aggregation):** Kho tìm kiếm và phân tích tốc độ cao: `Index` tương đương 1 bảng dữ liệu (PigData có 5 index), `Document` là 1 bản ghi JSON, kiểu `keyword` bật cấu trúc cột (**Doc Values**) giúp gom nhóm thống kê (`Aggregation`) trả về Dashboard trong vài mili-giây.
+- **Bulk NDJSON & Upsert (`upsert_only`):** Thay vì gửi lẻ từng cảnh báo, `AlertSink` gom thành 1 gói nhiều dòng JSON (**Bulk NDJSON**) gửi 1 lần; lệnh **Upsert** nghĩa là "nếu cảnh báo đã tồn tại thì cập nhật số mới, chưa có thì chèn mới", riêng `detected_at` và `latency_ms` chỉ ghi lúc tạo lần đầu (`upsert_only`) để giữ đúng độ trễ phát hiện ban đầu.
+- **SHA-1 & Idempotent Alert ID:** Dùng hàm băm mật mã `SHA-1` tạo mã định danh cố định từ `(tên luật | ví | thời điểm đầu)` → dù 5 cửa sổ trượt liên tiếp cùng phát hiện 1 vụ Burst, tất cả đều ghi đè vào **đúng 1 bản ghi duy nhất** không bao giờ bị nhân đôi.
+- **Grafana & Auto-Provisioning:** Hệ thống vẽ biểu đồ thời gian thực kết nối trực tiếp Elasticsearch, được nạp sẵn file JSON cấu hình để khởi động lên là có ngay dashboard giám sát mà không cần bấm vẽ tay.
+- **Docker, Container, Bridge Network & Volume:** **Container** đóng gói trọn vẹn code + thư viện thành 1 hộp độc lập chạy ở máy nào cũng giống nhau; **Bridge Network** cho các hộp gọi nhau bằng tên (`kafka:29092`); **Volume** gắn ổ đĩa bền bỉ để tắt container không mất dữ liệu HDFS/ES.
+- **JVM Heap (`512m`):** Trần bộ nhớ RAM cấp riêng cho máy ảo Java của từng dịch vụ (Kafka, Elasticsearch, Spark) để toàn bộ 15 container chạy mượt trên laptop 6 GB RAM.
+- **Kubernetes (K3s) & Các đối tượng cốt lõi:** Hệ thống điều phối container trên nhiều máy chủ: **Pod** (đơn vị chạy container nhỏ nhất), **Deployment** (dịch vụ không lưu đĩa, chết tự đẻ lại), **StatefulSet + PVC** (cơ sở dữ liệu có tên cố định và ổ đĩa gắn chặt như Kafka/HDFS/ES), **CronJob** (chạy Batch mỗi giờ rồi tự trả RAM), **`podAntiAffinity`** (ép các bản sao đặt ở máy vật lý khác nhau chống mất điện 1 máy), **PDB** (cam kết luôn giữ tối thiểu 1 bản sống khi bảo trì).
+- **Soak Test, Throughput (`ev/s`) & Latency (`p50`):** **Soak Test** là chạy hệ thống liên tục 13+ giờ với dữ liệu thật để chứng minh độ ổn định; **Throughput** là tốc độ xử lý tối đa tính bằng số sự kiện/giây (`32,135 ev/s`); **Latency p50** là độ trễ trung vị (50% cảnh báo nổ ra nhanh hơn mốc này, `7.1–14.2s`).
 
 ---
 
@@ -41,18 +150,19 @@ flowchart LR
         DEC["streaming/schema.py\nfrom_json + event_time\n+ asset + incident_key"]
     end
 
-    subgraph CH4["Chặng 4: Storage & Batch Layer"]
+    subgraph CH4["Chặng 4: Storage, Batch & MLlib"]
         SINK["batch/hdfs_sink.py\nParquet date/hour UTC"]
-        HDFS["HDFS Master Dataset\n/pigdata/events"]
+        HDFS["HDFS Master Dataset\n/pigdata/events + models"]
         REP["batch/replay.py\n--shift-to-now --multiplier"]
-        BT["batch/jobs.py + run.py\nHourly Volume · Eval · F1 Tune"]
+        BT["batch/jobs.py + ml.py + run.py\nHourly · Eval · F1 Tune · RF/GBT"]
     end
 
-    subgraph CH5["Chặng 5: Speed Layer (4 Streaming Queries)"]
+    subgraph CH5["Chặng 5: Speed Layer (5 Streaming Queries)"]
         Q1["Query 1: amount\nBroadcast thresholds"]
         Q2["Query 2: window\nburst + smurfing, update mode"]
         Q3["Query 3: relay\nSelf-join 60s, append mode"]
-        Q4["Query 4: traffic\nLiveScore + realtime_view"]
+        Q4["Query 4: ml\nSpark MLlib RF scoring"]
+        Q5["Query 5: traffic\nLiveScore + realtime_view"]
     end
 
     subgraph CH6["Chặng 6: Serving & Visualization"]
@@ -74,7 +184,9 @@ flowchart LR
     DEC --> Q2 --> ES
     DEC --> Q3 --> ES
     DEC --> Q4 --> ES
+    DEC --> Q5 --> ES
     BT --> ES
+    BT -. "HDFS ML model reload mỗi 15 phút" .-> Q4
     ES -. "ThresholdCache reload mỗi 5 phút" .-> Q1
     ES --> UI
 ```

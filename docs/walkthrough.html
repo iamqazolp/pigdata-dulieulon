@@ -615,6 +615,146 @@
     .empty-state { display: none; padding: 24px; text-align: center; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); font-size: 14px; }
     .empty-state.visible { display: block; }
 
+    /* Zero-jargon 2-minute story & Interactive Glossary */
+    .story-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 28px;
+      border-top: 1px solid var(--border);
+    }
+    .story-step {
+      padding: 16px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .story-num {
+      flex: 0 0 26px;
+      height: 26px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font: 500 12px/26px var(--font-mono);
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .story-body { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .story-title { font-size: 14.5px; line-height: 20px; font-weight: 500; color: var(--text); }
+    .story-desc { margin: 0; font-size: 13.5px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
+    .story-tech { margin-top: 2px; font-size: 12px; line-height: 18px; color: var(--text-muted); }
+
+    .hint-strip {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      line-height: 20px;
+      color: var(--text-secondary);
+    }
+
+    .gloss-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .gloss-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 28px;
+      border-top: 1px solid var(--border);
+    }
+    .gloss-entry {
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .gloss-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .gloss-name { font-size: 14.5px; line-height: 20px; font-weight: 600; color: var(--text); }
+    .gloss-cat { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+    .gloss-plain { margin: 0; font-size: 13.5px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
+    .gloss-extra { margin: 0; font-size: 12.5px; line-height: 19px; color: var(--text-muted); text-wrap: pretty; }
+    .gloss-extra strong { color: var(--text-secondary); font-weight: 500; }
+
+    /* Inline Click-to-Explain Term Buttons & Popover */
+    .term-btn {
+      display: inline;
+      padding: 0 1px;
+      margin: 0;
+      border: 0;
+      border-bottom: 1.5px dotted rgba(163, 61, 29, 0.55);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      border-radius: 2px;
+      transition: background-color 120ms var(--ease), color 120ms var(--ease);
+    }
+    .term-btn:hover, .term-btn:focus-visible {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+    code.term-code {
+      cursor: pointer;
+      border-bottom: 1.5px dotted rgba(163, 61, 29, 0.65);
+      transition: background-color 120ms var(--ease), color 120ms var(--ease);
+    }
+    code.term-code:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .term-popover {
+      position: fixed;
+      z-index: 80;
+      width: min(370px, calc(100vw - 24px));
+      padding: 16px 18px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--accent-border);
+      box-shadow: 0 12px 32px rgba(31, 27, 22, 0.16), 0 2px 6px rgba(31, 27, 22, 0.08);
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .term-popover.open { display: flex; }
+    .pop-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .pop-cat { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-bottom: 2px; }
+    .pop-title { margin: 0; font-size: 15px; line-height: 21px; font-weight: 600; color: var(--text); }
+    .pop-close {
+      flex: 0 0 26px;
+      height: 26px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text-secondary);
+      font: 500 15px/1 var(--font-sans);
+      cursor: pointer;
+    }
+    .pop-close:hover { background: var(--raised); color: var(--text); }
+    .pop-sec { margin: 0; font-size: 13.5px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
+    .pop-sec strong { color: var(--text); font-weight: 500; }
+    .pop-pig {
+      margin: 2px 0 0;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      line-height: 19px;
+      color: var(--sage);
+      text-wrap: pretty;
+    }
+
     @media (max-width: 1080px) {
       .mobile-bar { display: flex; }
       .layout { grid-template-columns: minmax(0, 1fr); }
@@ -630,7 +770,7 @@
       .sidebar.open { transform: translateX(0); }
       .main { padding: 24px 20px 64px; }
       .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .viz-grid-2, .chart-pair { grid-template-columns: minmax(0, 1fr); }
+      .viz-grid-2, .chart-pair, .story-grid, .gloss-grid { grid-template-columns: minmax(0, 1fr); }
       .f1-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
 
@@ -647,6 +787,13 @@
       .qa-group-tag { display: none; }
       .qa-body { padding: 12px 12px 14px; }
       .seg-item { padding: 0 9px; font-size: 12px; }
+      .term-popover {
+        left: 12px !important;
+        right: 12px !important;
+        top: auto !important;
+        bottom: 12px !important;
+        width: auto;
+      }
     }
   </style>
 </head>
@@ -680,9 +827,15 @@
         <kbd class="keycap">/</kbd>
       </button>
 
+      <nav class="nav-group" aria-label="Bắt đầu từ con số 0">
+        <div class="nav-label">Bắt đầu từ con số 0</div>
+        <a class="nav-link active" href="#zero-start"><span>Hiểu hệ thống trong 2 phút</span><span class="nav-count">6</span></a>
+        <a class="nav-link" href="#glossary"><span>Từ điển giải ngố thuật ngữ</span><span class="nav-count">74</span></a>
+      </nav>
+
       <nav class="nav-group" aria-label="Kiến trúc trực quan">
         <div class="nav-label">Kiến trúc &amp; Hình vẽ</div>
-        <a class="nav-link active" href="#blueprint"><span>Sơ đồ Lambda &amp; Truy vết</span><span class="nav-count">6</span></a>
+        <a class="nav-link" href="#blueprint"><span>Sơ đồ Lambda &amp; Truy vết</span><span class="nav-count">6</span></a>
         <a class="nav-link" href="#arch-infra"><span>Hạ tầng, Mạng &amp; Spark</span><span class="nav-count">3</span></a>
         <a class="nav-link" href="#arch-storage"><span>3 Kho Kafka / HDFS / ES</span><span class="nav-count">3</span></a>
         <a class="nav-link" href="#mental-models"><span>Giải ngố 6 chi tiết nhỏ</span><span class="nav-count">6</span></a>
@@ -725,34 +878,136 @@
           <div class="head-meta">
             <span class="head-dot" aria-hidden="true"></span>
             <span>IT4931 · Lưu trữ và Xử lý Dữ liệu lớn</span>
-            <span>Kafka 4.3 · Spark 4.3 + MLlib · HDFS 3.4 · Elasticsearch · K3s</span>
+            <span>Từ con số 0 → Kiến trúc → Mã nguồn → 52 Câu hỏi phản biện</span>
           </div>
-          <h1>Kiến trúc &amp; Walkthrough PigData</h1>
-          <p class="lead">Tài liệu kiến trúc hệ thống bằng sơ đồ tương tác, giải thích từng chi tiết nhỏ từ gốc (5m ≠ 5ms, p99.5, CV, Driver/Executor, Spark MLlib), giải phẫu mã nguồn và 52 câu hỏi phản biện trực tiếp.</p>
+          <h1>Hiểu trọn vẹn hệ thống PigData từ con số 0</h1>
+          <p class="lead">Đọc bản giải thích bằng tiếng Việt đời thường trước, bấm trực tiếp vào bất kỳ thuật ngữ nào có gạch chân chấm để mở giải thích ngay tại chỗ, rồi mới đi sâu vào sơ đồ kiến trúc, mã nguồn và 52 câu hỏi phản biện.</p>
         </header>
 
-        <!-- 4 Compact Real Metric Cards -->
+        <!-- SECTION 0A: 2-Minute Plain-Vietnamese Story (ZERO unexplained jargon) -->
+        <section class="viz-panel" id="zero-start" aria-label="Hiểu toàn bộ hệ thống từ con số 0">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">0. Hiểu toàn bộ PigData trong 2 phút (Bản đời thường, không thuật ngữ khó)</h2>
+              <p class="panel-sub">Hãy hình dung PigData giống như phòng an ninh chống gian lận của một ngân hàng cực đông khách, chia làm đúng 6 bộ phận phối hợp nhịp nhàng:</p>
+            </div>
+            <a class="file-anchor" href="#glossary" style="text-decoration:none">Mở từ điển 74 thuật ngữ ↓</a>
+          </div>
+
+          <div class="story-grid">
+            <div class="story-step">
+              <span class="story-num">01</span>
+              <div class="story-body">
+                <div class="story-title">Cửa nhận giao dịch · Giống máy quẹt thẻ</div>
+                <p class="story-desc">Hút liên tục giao dịch thật từ sàn Binance và mạng Bitcoin, trộn thêm ~2% "diễn viên đóng vai kẻ gian" có dán nhãn đáp án để tự chấm điểm. Mọi nguồn đều chép về đúng 1 mẫu phiếu chuẩn 10 ô.</p>
+                <div class="story-tech">Tên kỹ thuật: <button type="button" class="term-btn" data-term="ingestion">Ingestion</button> · <button type="button" class="term-btn" data-term="websocket">WebSocket</button> · <button type="button" class="term-btn" data-term="schema">Schema</button> · <button type="button" class="term-btn" data-term="injector">Fraud Injector</button></div>
+              </div>
+            </div>
+
+            <div class="story-step">
+              <span class="story-num">02</span>
+              <div class="story-body">
+                <div class="story-title">Băng chuyền xếp hàng · Giống rào ngân hàng</div>
+                <p class="story-desc">Đặt mọi giao dịch lên băng chuyền 3 làn chạy song song để chống nghẽn khi khách đông đột biến. Đọc xong không bị xóa — nên 2 bộ phận phía sau đọc độc lập cùng 100% dữ liệu.</p>
+                <div class="story-tech">Tên kỹ thuật: <button type="button" class="term-btn" data-term="kafka">Kafka</button> · <button type="button" class="term-btn" data-term="partition">Partition</button> · <button type="button" class="term-btn" data-term="offset">Offset</button> · <button type="button" class="term-btn" data-term="kraft">KRaft</button></div>
+              </div>
+            </div>
+
+            <div class="story-step">
+              <span class="story-num">03</span>
+              <div class="story-body">
+                <div class="story-title">Nhà kho hồ sơ gốc · Lưu mãi không xóa</div>
+                <p class="story-desc">Cứ 30 giây, thủ kho gom giao dịch từ băng chuyền cất vào kho lớn, xếp gọn theo ngăn ngày/giờ và lưu nén theo từng cột để sau này tìm lại và huấn luyện AI siêu nhanh.</p>
+                <div class="story-tech">Tên kỹ thuật: <button type="button" class="term-btn" data-term="hdfs">HDFS</button> · <button type="button" class="term-btn" data-term="parquet">Parquet</button> · <button type="button" class="term-btn" data-term="immutable">Bất biến</button> · <button type="button" class="term-btn" data-term="checkpoint">Checkpoint</button></div>
+              </div>
+            </div>
+
+            <div class="story-step">
+              <span class="story-num">04</span>
+              <div class="story-body">
+                <div class="story-title">Đội bảo vệ soi trực tiếp · Hú còi sau ~7 giây</div>
+                <p class="story-desc">Cứ 10 giây quét ngay giao dịch mới để bắt 4 chiêu gian lận (chuyển cục tiền khủng, bắn dồn dập, chia nhỏ đều nhau, chuyền tay rửa tiền) cộng thêm trợ lý AI chấm điểm nguy cơ.</p>
+                <div class="story-tech">Tên kỹ thuật: <button type="button" class="term-btn" data-term="speed_layer">Speed Layer</button> · <button type="button" class="term-btn" data-term="spark_streaming">Spark Streaming</button> · <button type="button" class="term-btn" data-term="sliding_window">Cửa sổ 5m</button> · <button type="button" class="term-btn" data-term="watermark">Watermark</button></div>
+              </div>
+            </div>
+
+            <div class="story-step">
+              <span class="story-num">05</span>
+              <div class="story-body">
+                <div class="story-title">Phòng tổng kết cuối giờ · Tự rút kinh nghiệm</div>
+                <p class="story-desc">Mỗi 1 tiếng mở lại sổ 24 giờ trong kho: tự tìm ngưỡng tiền tối ưu (bớt bắt oan người hiền) và dạy lại mô hình AI, rồi tự gửi ngược ngưỡng mới (5 phút) và não AI mới (15 phút) cho đội bảo vệ.</p>
+                <div class="story-tech">Tên kỹ thuật: <button type="button" class="term-btn" data-term="batch_layer">Batch Layer</button> · <button type="button" class="term-btn" data-term="f1_score">F1-Tuning</button> · <button type="button" class="term-btn" data-term="mllib_feature">Spark MLlib</button> · <button type="button" class="term-btn" data-term="feedback_loop">Vòng phản hồi kín</button></div>
+              </div>
+            </div>
+
+            <div class="story-step">
+              <span class="story-num">06</span>
+              <div class="story-body">
+                <div class="story-title">Sổ tra cứu &amp; Màn hình · Mở lên là thấy ngay</div>
+                <p class="story-desc">Mọi còi báo động, điểm chính xác và lưu lượng được ghi vào bộ tìm kiếm siêu nhanh để hiển thị lên trang web Dashboard. Toàn hệ thống đóng thùng gọn để chạy trên 1 laptop hoặc nhiều máy chủ.</p>
+                <div class="story-tech">Tên kỹ thuật: <button type="button" class="term-btn" data-term="elasticsearch">Elasticsearch</button> · <button type="button" class="term-btn" data-term="grafana">Grafana</button> · <button type="button" class="term-btn" data-term="docker">Docker</button> · <button type="button" class="term-btn" data-term="k8s_core">Kubernetes K3s</button></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hint-strip">
+            <span>Mẹo đọc nhanh: Bất kỳ chữ nào có <button type="button" class="term-btn" data-term="watermark">gạch chân chấm như thế này</button> trên toàn trang đều <strong>bấm vào được</strong> để hiện giải thích tiếng Việt bình dân + ví dụ đời thường ngay tại chỗ.</span>
+          </div>
+        </section>
+
+        <!-- 4 Compact Real Metric Cards (Plain Vietnamese labels) -->
         <section class="kpi-grid" aria-label="Số liệu thực nghiệm chính">
           <article class="kpi-card">
-            <span class="kpi-label">Soak test trực tuyến</span>
+            <span class="kpi-label">Chạy thử liên tục 13+ giờ</span>
             <div class="kpi-val">1,327,457</div>
-            <span class="kpi-sub">13+ giờ · 0 lỗi schema</span>
+            <span class="kpi-sub">giao dịch thật · 0 lỗi dữ liệu</span>
           </article>
           <article class="kpi-card">
-            <span class="kpi-label">Spark MLlib RandomForest</span>
+            <span class="kpi-label">Độ chính xác AI (MLlib)</span>
             <div class="kpi-val accent">95.8%</div>
-            <span class="kpi-sub">F1 · 100% Recall · 98.1% AUC-PR</span>
+            <span class="kpi-sub">điểm F1 · bắt 100% vụ gian lận</span>
           </article>
           <article class="kpi-card">
-            <span class="kpi-label">Thông lượng cực đại (8×)</span>
+            <span class="kpi-label">Sức chịu tải cực đại (ép 8×)</span>
             <div class="kpi-val">32,135</div>
-            <span class="kpi-sub">ev/s · 2.71× scale 1c→6c</span>
+            <span class="kpi-sub">giao dịch/giây · tăng tốc 2.71×</span>
           </article>
           <article class="kpi-card">
-            <span class="kpi-label">Mất dữ liệu khi crash</span>
+            <span class="kpi-label">Mất dữ liệu khi tắt ngang</span>
             <div class="kpi-val">0</div>
-            <span class="kpi-sub">12,000/12,000 · hồi phục 2.47s</span>
+            <span class="kpi-sub">giữ trọn 12,000/12,000 · 2.47s</span>
           </article>
+        </section>
+
+        <!-- SECTION 0B: Interactive Plain-Vietnamese Glossary -->
+        <section class="viz-panel" id="glossary" aria-label="Từ điển giải ngố thuật ngữ kỹ thuật">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Từ điển giải ngố 74 thuật ngữ &amp; khái niệm (Tra nhanh)</h2>
+              <p class="panel-sub">Gặp từ tiếng Anh khó hiểu ở đâu, gõ ngay vào ô bên dưới hoặc chọn theo từng tầng để xem nghĩa bình dân + ví dụ đời thực</p>
+            </div>
+            <span class="qa-meta" id="gloss-count">8 / 74 mục</span>
+          </div>
+
+          <div class="gloss-controls">
+            <div class="qa-search-wrap">
+              <svg class="qa-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" id="gloss-search" class="qa-search" placeholder="Gõ từ chưa hiểu (KRaft, Watermark, Parquet...)" aria-label="Tìm thuật ngữ" />
+            </div>
+            <div class="seg" role="group" aria-label="Lọc thuật ngữ theo tầng" id="gloss-tabs">
+              <button type="button" class="seg-item active" data-gcat="arch">Kiến trúc chung</button>
+<button type="button" class="seg-item" data-gcat="ingest">Dữ liệu &amp; Kịch bản</button>
+<button type="button" class="seg-item" data-gcat="kafka">Kafka</button>
+<button type="button" class="seg-item" data-gcat="spark">Spark Streaming</button>
+<button type="button" class="seg-item" data-gcat="hdfs">HDFS &amp; Parquet</button>
+<button type="button" class="seg-item" data-gcat="ml">Đo lường &amp; MLlib</button>
+<button type="button" class="seg-item" data-gcat="serving">ES, Docker &amp; K8s</button>
+<button type="button" class="seg-item" data-gcat="all">Tất cả (74)</button>
+            </div>
+          </div>
+
+          <div class="gloss-grid" id="gloss-grid"></div>
+          <div class="empty-state" id="gloss-empty">Không tìm thấy thuật ngữ khớp từ khóa hiện tại.</div>
         </section>
 
         <!-- VISUAL 1: Interactive Full Lambda Architecture SVG (with BOTH closed feedback loops) -->
@@ -1307,11 +1562,222 @@ Ngưỡng Watermark (2 phút):  W = 10:05:00 - 00:02:00 = 10:03:00
     </main>
   </div>
 
+  <div class="term-popover" id="term-popover" role="dialog" aria-modal="false" aria-label="Giải thích thuật ngữ">
+    <div class="pop-head">
+      <div>
+        <div class="pop-cat" id="pop-cat"></div>
+        <h3 class="pop-title" id="pop-title"></h3>
+      </div>
+      <button type="button" class="pop-close" id="pop-close" aria-label="Đóng giải thích">×</button>
+    </div>
+    <p class="pop-sec"><strong>Nói nôm na:</strong> <span id="pop-plain"></span></p>
+    <p class="pop-sec"><strong>Ví dụ đời thường:</strong> <span id="pop-analogy"></span></p>
+    <p class="pop-pig"><strong>Trong PigData:</strong> <span id="pop-pigdata"></span></p>
+  </div>
+
   <script>
     (function () {
       const STAGES = [{"id": "s1", "num": "01", "title": "Ingestion", "anchor": "ingestion/sources/*.py · schema.py", "binance": {"step": "Nhận bản tin @trade từ 20 cặp USDT qua WebSocket tự reconnect (backoff 1→30s, xoay 2 mirror), tính amount = price × qty, gán m=true → trade_sell.", "payload": "{\n  \"event_id\": \"binance:BTCUSDT:4182930142\",  \"timestamp\": 1763000100120,\n  \"source\": \"binance\",  \"sender\": \"BTCUSDT\",  \"receiver\": \"BTCUSDT\",\n  \"amount\": 219001.2,   \"price\": 91250.5,     \"type\": \"trade_sell\",\n  \"is_injected\": false, \"fraud_pattern\": null\n}"}, "burst": {"step": "Fraud Injector dùng Weighted Deficit/Credit Round-Robin sinh chuỗi 20 giao dịch (0.05–0.8 BTC) từ 1 ví Bech32 gửi tới 20 ví khác nhau cách nhau 50–300 ms.", "payload": "{\n  \"event_id\": \"injector:burst:a1b2c3d4e5f6:0\", \"timestamp\": 1763000150000,\n  \"source\": \"injector\", \"sender\": \"bc1q9sxd...h3a5k\", \"receiver\": \"bc1q7m2p...k9r1w\",\n  \"amount\": 0.42,       \"price\": null,               \"type\": \"transfer\",\n  \"is_injected\": true,  \"fraud_pattern\": \"burst\"\n}"}}, {"id": "s2", "num": "02", "title": "Kafka KRaft", "anchor": "ingestion/producer.py · L20-67", "binance": {"step": "partition_key dùng event_id thay vì sender → băm murmur2 rải đều tải Binance ra cả 3 partition (34.1% / 32.5% / 33.4%), tránh dồn 57% vào BTC/ETH. Bật enable_idempotence và linger_ms=20.", "payload": "topic=\"transactions\"  partition=1  offset=184920\nkey=b\"binance:BTCUSDT:4182930142\"  acks=all (idempotent)"}, "burst": {"step": "partition_key dùng sender (địa chỉ ví) → toàn bộ 20 giao dịch của vụ burst vào đúng 1 partition, bảo toàn tuyệt đối thứ tự thời gian cho cửa sổ trượt.", "payload": "topic=\"transactions\"  partition=2  offsets=91040..91059\nkey=b\"bc1q9sxd...h3a5k\"  (20 sự kiện nối tiếp nhau)"}}, {"id": "s3", "num": "03", "title": "Decode & Enrich", "anchor": "streaming/schema.py · L54-105", "binance": {"step": "from_json giải mã 10 trường, lọc bỏ gói tin hỏng, chuyển timestamp sang event_time bằng F.timestamp_millis (an toàn Spark 4 ANSI), gán asset = BTCUSDT và incident_key = null.", "payload": "event_time   = 2025-11-13 02:15:00.120 UTC\nasset        = \"BTCUSDT\"   (price != null -> sender)\nincident_key = null        (is_injected == false)"}, "burst": {"step": "Gán asset = BTC (vì price là null) và trích incident_key bằng regex ^(injector:[^:]+:[^:]+) để gom 20 sự kiện rời rạc thành đúng 1 vụ việc khi tính Recall.", "payload": "event_time   = 2025-11-13 02:15:50.000 UTC\nasset        = \"BTC\"\nincident_key = \"injector:burst:a1b2c3d4e5f6\"  (chỉ dùng chấm điểm)"}}, {"id": "s4", "num": "04", "title": "HDFS, Batch & MLlib", "anchor": "batch/hdfs_sink.py · jobs.py · ml.py", "binance": {"step": "hdfs-sink ghi Parquet phân vùng date/hour (UTC, trigger 30s). Hàng giờ batch-layer tối ưu ngưỡng F1 cho BTCUSDT (→ ES thresholds) và huấn luyện Spark MLlib RandomForest/GBT (→ HDFS /pigdata/models/fraud_ml).", "payload": "hdfs://namenode:8020/pigdata/events/date=2025-11-13/hour=2/part-00001.snappy.parquet\n→ fit_thresholds(BTCUSDT): quantile=0.9999   |   MLlib RandomForest -> /pigdata/models/fraud_ml"}, "burst": {"step": "20 sự kiện burst lưu bất biến vào HDFS Parquet. Batch Layer chấm rule_eval, pattern_rate và huấn luyện RandomForest trên 11 đặc trưng hành vi không leakage (AUC-PR 98.1%, Recall 100%).", "payload": "batch_view: pattern_rate(burst)=100%  |  ml_eval(random_forest): F1=95.8%, AUC-PR=98.1%"}}, {"id": "s5", "num": "05", "title": "Speed Layer (Rule + ML)", "anchor": "streaming/rules.py · job.py · batch/ml.py", "binance": {"step": "Query amount nạp ngưỡng F1 từ ThresholdCache (5 phút) bằng BroadcastHashJoin (0 shuffle). Song song, Query ml nạp RandomForest từ HDFS (ModelCache 15 phút) chấm xác suất gian lận fraud_prob >= 0.65.", "payload": "rule=\"amount\"  entity=\"BTCUSDT\"  amount_total=219001.2\nalert_id=sha1(\"amount|binance:BTCUSDT:4182930142\")  is_true_positive=false"}, "burst": {"step": "Query window (cửa sổ 5m/1m, update mode, watermark 2m) đếm n_events >= 15 & n_times >= 5, gộp 5 cửa sổ về 1 alert_id. Nếu kẻ gian chỉ bắn 12 tx lách luật cứng, Query ml vẫn tóm gọn qua 11 đặc trưng!", "payload": "rule=\"burst\"  entity=\"bc1q9sxd...h3a5k\"  n_events=20  n_times=20\nalert_id=sha1(\"burst|bc1q9sxd...h3a5k|1763000150000\")  is_true_positive=true"}}, {"id": "s6", "num": "06", "title": "Serving & UI", "anchor": "serving/es.py · serving/dashboard.py", "binance": {"step": "AlertSink gửi Bulk NDJSON tới ES alerts; traffic_batch cập nhật realtime_view và metrics. Dashboard gọi /api/overview chạy 5 ES aggregations hiển thị KPI, Top addresses, Latest alerts (lọc được cả ML) và Thresholds.", "payload": "ES indices: alerts · metrics · realtime_view · batch_view · thresholds\nDashboard :3000 (lọc Amount/Burst/Smurfing/Relay/ML) · Grafana :3001 · K3s"}, "burst": {"step": "ES update + upsert với upsert_only=(detected_at, latency_ms) giữ nguyên độ trễ phát hiện đầu tiên 7.1s khi cửa sổ cập nhật thêm sự kiện. Hàng cảnh báo hiện TP xanh trên bảng Latest alerts.", "payload": "{\"update\":{\"_index\":\"alerts\",\"_id\":\"7d4a9e...\"}}\n{\"doc\":{\"n_events\":20,\"amount_total\":8.42},\"upsert\":{\"detected_at\":1763000157100,\"latency_ms\":7100}}"}}];
       const TIMINGS = [{"id": "t0", "label": "0 ms", "unit": "Mili-giây", "x": 38, "anchor": "injector.py · L143", "title": "Smurfing cùng 1 mili-giây (t = +0ms)", "why": "Toàn bộ 8–12 giao dịch chia nhỏ (0.08–0.095 BTC) của 1 vụ smurfing được phát cùng một timestamp now_ms để mô phỏng kịch bản chia tiền đồng loạt lách ngưỡng."}, {"id": "t1", "label": "20 ms", "unit": "Mili-giây", "x": 112, "anchor": "producer.py · L52", "title": "Kafka Producer linger_ms = 20", "why": "Gom các sự kiện phát sinh trong 20 ms thành 1 gói batch mạng trước khi gửi tới Kafka broker — tăng mạnh thông lượng mà chỉ cộng thêm 0.02 giây độ trễ."}, {"id": "t2", "label": "50–300 ms", "unit": "Mili-giây", "x": 192, "anchor": "injector.py · L117", "title": "Nhịp bắn của Burst (Δt = 50–300ms)", "why": "15–25 giao dịch của 1 vụ burst giãn cách ngẫu nhiên 50–300 ms (tổng 1–6 giây) để tạo nhiều mốc timestamp khác nhau (n_times >= 5), tách biệt hoàn toàn với giao dịch rút tiền hàng loạt của sàn."}, {"id": "t3", "label": "200–800 ms", "unit": "Mili-giây", "x": 276, "anchor": "injector.py · L166", "title": "Độ trễ mỗi chặng Rapid Relay", "why": "Chuỗi rửa tiền 4–6 chặng (W0→W1→...→Wn) chuyển tiếp 98.5–99.5% tiền qua mỗi ví trung gian sau 200–800 ms, nằm gọn trong cửa sổ ghép 60 giây của luật relay."}, {"id": "t4", "label": "10 s", "unit": "Giây", "x": 354, "anchor": "streaming/job.py · L38", "title": "Speed Layer Trigger = 10 seconds", "why": "Chu kỳ micro-batch của 5 truy vấn Spark Streaming. Phù hợp laptop 6 GB RAM (tránh tạo quá nhiều task/file checkpoint) và tạo ra độ trễ phát hiện p50 = 7.1–14.2 giây."}, {"id": "t5", "label": "30 s", "unit": "Giây", "x": 420, "anchor": "batch/hdfs_sink.py · L26", "title": "HDFS Parquet Sink Trigger = 30 seconds", "why": "Gom hàng nghìn bản ghi vào mỗi file Parquet (~30s/lần, tối đa 200k offsets/batch) để tránh bài toán Small Files làm tràn RAM NameNode của HDFS."}, {"id": "t6", "label": "60 s", "unit": "Giây", "x": 486, "anchor": "streaming/rules.py · L59, L192", "title": "Relay Self-Join Max Gap = 60 seconds", "why": "Khoảng thời gian tối đa giữa chặng vào A và chặng ra B trong stream-stream self-join. Ràng buộc range thời gian này bắt buộc phải có để Spark tự giải phóng State Store."}, {"id": "t7", "label": "2 min", "unit": "Phút", "x": 554, "anchor": "streaming/job.py · L39", "title": "Spark Watermark = 2 minutes", "why": "Chấp nhận sự kiện đến muộn tối đa 2 phút (W = max_event_time - 2m), sau đó xóa toàn bộ state cửa sổ và self-join cũ hơn W khỏi RAM để Speed Layer chạy 24/7 không bị OOM."}, {"id": "t8", "label": "5 min", "unit": "Phút (KHÔNG phải 5ms)", "x": 626, "anchor": "job.py · L40 & rules.py · L53", "title": "5m trên Slide = 5 PHÚT (300 giây), tuyệt đối KHÔNG phải 5ms", "why": "Xuất hiện ở 2 nơi: (1) ThresholdCache nạp lại ngưỡng từ ES mỗi 300s (12 lần/giờ, cân bằng hoàn hảo vì Batch chạy 1h/lần và không spam ES mỗi 10s); (2) Cửa sổ trượt 5 minutes / slide 1 minute của burst & smurfing (dùng update mode nên vẫn báo động ngay sau 7–14s chứ không chờ hết 5 phút)."}, {"id": "t9", "label": "15 min", "unit": "Phút (900s)", "x": 702, "anchor": "streaming/job.py · L42", "title": "ModelCache Reload Spark MLlib = 15 phút (900s)", "why": "Speed Layer kiểm tra HDFS /pigdata/models/fraud_ml mỗi 15 phút để tự nạp mô hình RandomForest/GBT mới nhất do Batch Layer vừa xuất ra mà không phải restart luồng streaming."}, {"id": "t10", "label": "1 hour", "unit": "Giờ (3600s)", "x": 778, "anchor": "batch/run.py · L32 & jobs.yaml", "title": "Chu kỳ Batch Layer = 1 giờ (CronJob 0 * * * *)", "why": "Định kỳ mỗi giờ đọc 24h dữ liệu Parquet từ HDFS, tính hourly_volume, chấm Precision/Recall lịch sử, chạy F1-tuning ngưỡng và huấn luyện lại mô hình Spark MLlib."}];
       const F1_CANDIDATES = [{"q": "0.9900", "thr": "$4,200", "tp": 20, "fp": 1058, "fn": 0, "f1_num": 3.6, "f1": "3.6%", "pick": false, "note": "Quá nhiều cảnh báo giả (1,058 lệnh cá voi thật bị bắt nhầm)"}, {"q": "0.9950", "thr": "$8,900", "tp": 20, "fp": 529, "fn": 0, "f1_num": 7.0, "f1": "7.0%", "pick": false, "note": "Mức cố định cũ trong Phase 3 vẫn gây bão FP trên tài sản đuôi dày"}, {"q": "0.9990", "thr": "$24,500", "tp": 20, "fp": 105, "fn": 0, "f1_num": 27.6, "f1": "27.6%", "pick": false, "note": "Giảm 5 lần cảnh báo giả nhưng Precision vẫn thấp (16.0%)"}, {"q": "0.9995", "thr": "$41,200", "tp": 20, "fp": 52, "fn": 0, "f1_num": 43.5, "f1": "43.5%", "pick": false, "note": "Recall vẫn giữ 100%, tiếp tục tăng ngưỡng để lọc cá voi thật"}, {"q": "0.9999", "thr": "$72,800", "tp": 20, "fp": 10, "fn": 0, "f1_num": 80.0, "f1": "80.0%", "pick": true, "note": "F1 cực đại và chỉ số ứng viên cao nhất → được đẩy lên ES thresholds"}];
+      const GLOSSARY = [{"id": "pipeline", "term": "Big Data Pipeline", "cat": "arch", "cat_label": "Kiến trúc chung", "plain": "Dây chuyền nhiều công đoạn nối tiếp nhau (thu thập → xếp hàng → lưu kho / phân tích → hiển thị) được thiết kế để chịu tải lớn và tự hồi phục.", "analogy": "Giống dây chuyền phân loại bưu kiện ở kho giao hàng: mỗi khâu 1 bộ phận chuyên trách để không bao giờ tắc nghẽn.", "pigdata": "Gồm 6 chặng: Ingestion → Kafka → Decode → HDFS/Batch + Speed Layer → Elasticsearch & Dashboard.", "aliases": ["Pipeline", "pipeline"]}, {"id": "realtime", "term": "Near Real-time (Gần thời gian thực)", "cat": "arch", "cat_label": "Kiến trúc chung", "plain": "Phát hiện bất thường và báo động chỉ sau vài giây kể từ khi giao dịch vừa phát sinh.", "analogy": "Giống tin nhắn báo biến động số dư ngân hàng nhảy lên điện thoại sau vài giây quẹt thẻ.", "pigdata": "Độ trễ trung vị từ lúc phát sinh gian lận tới khi còi báo động kêu là 7.1–14.2 giây.", "aliases": ["Near Real-time", "real-time", "realtime"]}, {"id": "lambda", "term": "Kiến trúc Lambda", "cat": "arch", "cat_label": "Kiến trúc chung", "plain": "Cách tổ chức hệ thống thành 2 nhánh chạy song song từ cùng 1 nguồn: 1 nhánh xử lý thật nhanh và 1 nhánh chậm hơn nhưng tính thật chính xác trên toàn bộ lịch sử.", "analogy": "Nhánh nhanh là bảo vệ soi camera hô còi ngay; nhánh chậm là kế toán cuối ngày rà soát toàn bộ sổ sách để rút kinh nghiệm cho bảo vệ.", "pigdata": "Kafka cấp chung 100% dữ liệu cho cả Speed Layer (10 giây/nhịp) và Batch Layer (HDFS + chạy mỗi giờ).", "aliases": ["Lambda", "Kiến trúc Lambda", "Lambda Architecture"]}, {"id": "speed_layer", "term": "Speed Layer (Tầng Tốc độ)", "cat": "arch", "cat_label": "Kiến trúc chung", "plain": "Nhánh xử lý tức thời chạy liên tục 24/7 trên dòng giao dịch đang chảy để phát hiện gian lận nhanh nhất có thể.", "analogy": "Đội bảo vệ trực ca soi từng giao dịch đi qua cổng theo thời gian thực.", "pigdata": "Container speed-layer chạy 5 truy vấn Spark Streaming song song (4 luật cứng + 1 mô hình MLlib).", "aliases": ["Speed Layer", "speed-layer"]}, {"id": "batch_layer", "term": "Batch Layer (Tầng Xử lý theo lô)", "cat": "arch", "cat_label": "Kiến trúc chung", "plain": "Nhánh chạy định kỳ theo lịch để đọc toàn bộ dữ liệu gốc đã cất trong kho, thống kê chuẩn xác, chỉnh ngưỡng và huấn luyện lại AI.", "analogy": "Phòng tổng kết cuối giờ xem lại cả tập hồ sơ 24 giờ qua để sửa lại quy định cho sát thực tế.", "pigdata": "Chạy mỗi 1 giờ (batch/run.py), đọc HDFS Parquet để F1-tuning ngưỡng tiền và huấn luyện RandomForest/GBT.", "aliases": ["Batch Layer", "batch-layer"]}, {"id": "serving_layer", "term": "Serving Layer (Tầng Phục vụ)", "cat": "arch", "cat_label": "Kiến trúc chung", "plain": "Nơi lưu sẵn kết quả đã tính toán (cảnh báo, biểu đồ, điểm số) để giao diện web mở ra là xem được ngay trong vài mili-giây.", "analogy": "Tủ hồ sơ tra cứu nhanh đặt ngay quầy lễ tân, không bắt khách chờ chạy xuống nhà kho tìm giấy gốc.", "pigdata": "Elasticsearch (5 index) phục vụ PigData Dashboard (:3000) và Grafana (:3001).", "aliases": ["Serving Layer", "Serving"]}, {"id": "hybrid", "term": "Hybrid (Lai Rule + Machine Learning)", "cat": "arch", "cat_label": "Kiến trúc chung", "plain": "Chạy song song 2 cơ chế: Luật cứng (rõ ràng, ít báo oan) cộng thêm AI học máy (linh hoạt, tóm gọn kẻ cố tình lách ngay dưới ngưỡng cứng).", "analogy": "Cổng an ninh sân bay vừa có máy soi kim loại theo quy chuẩn cố định, vừa có nhân viên giàu kinh nghiệm nhìn dáng đi bất thường.", "pigdata": "Luật cứng đạt Precision 98.1% nhưng lọt ca cận biên (Recall 89.4%); thêm MLlib đẩy Hybrid Recall lên 100%.", "aliases": ["Hybrid", "hybrid"]}, {"id": "feedback_loop", "term": "Closed Feedback Loop (Vòng phản hồi kín)", "cat": "arch", "cat_label": "Kiến trúc chung", "plain": "Hệ thống tự học từ dữ liệu quá khứ rồi tự gửi quy tắc/mô hình mới ngược lại cho tầng chạy trực tuyến mà không cần người sửa tay.", "analogy": "Máy điều hòa có cảm biến tự đo nhiệt độ phòng rồi tự chỉnh độ lạnh cho vừa.", "pigdata": "Có 2 vòng kín: ES thresholds (nạp lại mỗi 5 phút) và HDFS MLlib model (nạp lại mỗi 15 phút).", "aliases": ["vòng phản hồi kín", "Closed Feedback Loop", "ThresholdCache", "ModelCache"]}, {"id": "ingestion", "term": "Ingestion (Tầng Thu thập)", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Bộ phận đứng ở cửa vào để hút dữ liệu từ các nguồn bên ngoài, dịch về chung 1 khuôn mẫu rồi đẩy lên băng chuyền Kafka.", "analogy": "Nhân viên tiếp nhận đơn hàng từ nhiều kênh (Grab, Shopee, điện thoại) và gõ vào chung 1 mẫu phiếu của bếp.", "pigdata": "3 container ingest-binance, ingest-blockchain và ingest-injector chạy song song bằng Python asyncio.", "aliases": ["Ingestion", "ingestion"]}, {"id": "websocket", "term": "WebSocket (WSS)", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Đường truyền mạng 2 chiều giữ mở liên tục: máy chủ hễ có giao dịch mới là đẩy thẳng xuống ngay, không phải gọi hỏi lặp đi lặp lại như HTTP.", "analogy": "Giống gọi điện giữ máy liên tục thay vì cứ 1 giây lại nhắn tin hỏi 'có đơn mới chưa?'.", "pigdata": "Dùng WebSocket lấy dữ liệu trực tiếp từ Binance (20 đồng USDT) và Blockchain.info (Bitcoin).", "aliases": ["WebSocket", "WSS"]}, {"id": "binance_trade", "term": "@trade (Binance trade stream)", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Kênh phát trực tiếp mọi lệnh mua/bán vừa khớp thật trên sàn tiền điện tử Binance theo từng mili-giây.", "analogy": "Bảng điện tử chứng khoán nhảy liên tục từng lệnh khớp giá thật trên thị trường.", "pigdata": "Thu thập 20 cặp USDT (BTCUSDT, ETHUSDT...) làm luồng dữ liệu sạch chủ đạo (~98% tải).", "aliases": ["@trade", "Binance"]}, {"id": "utxo", "term": "UTXO & Bitcoin Mempool", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Bitcoin không cộng trừ số dư như ngân hàng mà chi tiêu theo từng mảnh tiền (UTXO) và tự trả tiền thừa về lại chính ví người gửi (self-change). Mempool là phòng chờ giao dịch chưa đóng khối.", "analogy": "Đưa tờ 500k mua ly cà phê 50k rồi nhận lại 450k tiền thừa bỏ vào chính ví mình.", "pigdata": "~37% giao dịch Bitcoin thật tự trả tiền thừa về ví mình → luật relay & đặc trưng is_self_transfer phải tự lọc để không báo oan.", "aliases": ["UTXO", "Mempool", "mempool", "self-change", "is_self_transfer"]}, {"id": "bech32", "term": "Bech32 (bc1q...)", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Chuẩn định dạng địa chỉ ví Bitcoin hiện đại bắt đầu bằng chuỗi ký tự bc1q.", "analogy": "Giống chuẩn số tài khoản IBAN của ngân hàng quốc tế.", "pigdata": "Fraud Injector tạo ví giả theo đúng chuẩn bc1q... để giống hệt ví Bitcoin thật.", "aliases": ["Bech32", "bc1q"]}, {"id": "backoff", "term": "Exponential Backoff & Mirror", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Khi rớt mạng, chương trình tự chờ giãn dần (1s → 2s → 4s... tối đa 30s) và đổi sang máy chủ dự phòng (mirror) thay vì thử gọi dồn dập.", "analogy": "Gọi điện bị máy bận thì chờ lâu dần rồi thử số dự phòng, tránh bị nhà mạng chặn vì spam.", "pigdata": "Giúp ingest-binance và ingest-blockchain tự sống sót qua sự cố rớt mạng trong bài test 13+ giờ.", "aliases": ["backoff", "Backoff", "mirror"]}, {"id": "schema", "term": "Schema (Lược đồ 10 trường)", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Tờ mẫu phiếu chuẩn quy định rõ mỗi bản tin bắt buộc có đúng 10 ô (mã tin, giờ, nguồn, người gửi, người nhận, số tiền, giá, loại, cờ nhãn, kịch bản).", "analogy": "Bất kể giấy tờ gửi lên bằng tiếng Anh hay tiếng Việt đều được điền vào chung 1 mẫu biểu để máy phía sau đọc dễ dàng.", "pigdata": "Định nghĩa tập trung ở ingestion/schema.py và giải mã trong streaming/schema.py.", "aliases": ["Schema", "schema", "from_json"]}, {"id": "injector", "term": "Fraud Injector (Bộ tiêm gian lận)", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Chương trình chủ động tạo ~2% giao dịch gian lận có dán sẵn nhãn đáp án trộn vào dữ liệu thật để tự kiểm tra xem hệ thống bắt có chuẩn không.", "analogy": "Giống diễn tập phòng cháy chữa cháy: cố tình tạo khói giả ở khu vực biết trước để đo xem chuông báo cháy kêu sau mấy giây.", "pigdata": "Sinh 4 kịch bản gian lận (burst, large_amount, smurfing, rapid_relay) trong ingestion/sources/injector.py.", "aliases": ["Fraud Injector", "Injector", "injector"]}, {"id": "fraud_patterns", "term": "4 Kịch bản: Burst · Large · Smurfing · Relay", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "4 chiêu gian lận tài chính kinh điển: chuyển cục tiền cực lớn (large_amount), bắn dồn dập (burst), xé nhỏ đều nhau (smurfing), và chuyền tay rửa tiền nhanh (rapid_relay).", "analogy": "Kẻ trộm hoặc ôm 1 cục chạy thẳng, hoặc xé lẻ thành 10 phong bì giống hệt nhau nhờ người quen chuyền tay liên tiếp.", "pigdata": "Mỗi kịch bản có 1 luật phát hiện riêng trong streaming/rules.py cộng thêm mô hình MLlib học chung cả 4.", "aliases": ["Smurfing", "smurfing", "Rapid Relay", "rapid_relay", "Burst", "large_amount"]}, {"id": "paysim", "term": "PaySim", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Bộ dữ liệu mô phỏng giao dịch ví di động nổi tiếng (chứa cả giao dịch sạch lẫn gian lận có nhãn thật) dùng cho nghiên cứu chống gian lận.", "analogy": "Bộ đề thi mẫu chuẩn hóa sẵn trên máy để chạy thử ngay cả khi mất mạng Internet.", "pigdata": "Được tích hợp trong ingestion/sources/paysim.py làm nguồn dự phòng ngoại tuyến khi bảo vệ đồ án.", "aliases": ["PaySim", "paysim"]}, {"id": "weighted_rr", "term": "Weighted Deficit/Credit Round-Robin", "cat": "ingest", "cat_label": "Dữ liệu & Kịch bản", "plain": "Thuật toán chia lượt sinh gian lận công bằng theo TỔNG SỐ GIAO DỊCH thay vì số vụ, tránh việc kịch bản nhiều lệnh (Burst = 20 lệnh/vụ) áp đảo kịch bản ít lệnh (Large = 1 lệnh/vụ).", "analogy": "Chia bánh theo trọng lượng gram thay vì theo số miếng vì miếng to nặng gấp 20 lần miếng nhỏ.", "pigdata": "Giữ đúng tỷ trọng sự kiện 35% burst, 25% large_amount, 25% smurfing, 15% rapid_relay.", "aliases": ["Weighted Deficit/Credit Round-Robin", "Round-Robin", "incident_weight"]}, {"id": "kafka", "term": "Apache Kafka (Message Queue)", "cat": "kafka", "cat_label": "Kafka", "plain": "Hệ thống hàng đợi tin nhắn phân tán siêu tốc nằm ở giữa làm vùng đệm chống quá tải, giúp nhiều bộ phận đọc chung dữ liệu độc lập.", "analogy": "Băng chuyền lớn giữa bếp và nhân viên phục vụ: khách đông cỡ nào món cũng xếp gọn trên băng chuyền, không bị rơi vỡ.", "pigdata": "Kafka 4.3 KRaft nhận toàn bộ sự kiện vào topic transactions và phát cho cả hdfs-sink lẫn speed-layer.", "aliases": ["Kafka", "Message Queue"]}, {"id": "producer_consumer", "term": "Producer & Consumer", "cat": "kafka", "cat_label": "Kafka", "plain": "Producer là chương trình ĐẨY dữ liệu lên Kafka; Consumer là chương trình ĐỌC dữ liệu từ Kafka ra xử lý.", "analogy": "Producer là người đặt vali lên băng chuyền sân bay; Consumer là người đứng cuối băng chuyền nhặt vali xuống.", "pigdata": "3 container ingest-* là Producer; hdfs-sink và speed-layer là 2 Consumer độc lập.", "aliases": ["Producer", "Consumer", "producer", "consumer"]}, {"id": "topic", "term": "Topic", "cat": "kafka", "cat_label": "Kafka", "plain": "Tên đặt cho một luồng bản tin cùng loại trong Kafka (giống như tên 1 kênh phát sóng hoặc tên bảng).", "analogy": "Giống tên thư mục hộp thư đến dành riêng cho hóa đơn giao dịch.", "pigdata": "Mọi nguồn đều đẩy chung về 1 topic duy nhất tên là transactions.", "aliases": ["Topic", "topic"]}, {"id": "partition", "term": "Partition (Phân vùng Kafka)", "cat": "kafka", "cat_label": "Kafka", "plain": "Cách chẻ nhỏ 1 Topic thành nhiều làn song song (P0, P1, P2...) để nhiều máy tính có thể cùng đọc và xử lý một lúc.", "analogy": "Mở 3 quầy thu ngân song song thay vì bắt cả siêu thị xếp chung 1 hàng dài.", "pigdata": "Dev dùng 3 partition; bản HA/Kubernetes dùng 6 partition để mở rộng nhiều Spark worker.", "aliases": ["Partition", "partition", "phân vùng"]}, {"id": "partition_key", "term": "Partition Key & Hàm băm Murmur2", "cat": "kafka", "cat_label": "Kafka", "plain": "Nhãn dán trên mỗi gói tin để Kafka băm bằng thuật toán murmur2 rồi chọn làn: các gói tin có cùng Partition Key chắc chắn đi vào cùng 1 làn theo đúng thứ tự.", "analogy": "Phân luồng hồ sơ theo chữ cái đầu họ tên: người cùng họ luôn về đúng 1 ngăn tủ.", "pigdata": "Nguồn ví dùng sender (giữ thứ tự cho cửa sổ trượt); Binance dùng event_id (rải đều tải ra cả 3 làn).", "aliases": ["partition_key", "murmur2", "Murmur2"]}, {"id": "data_skew", "term": "Data Skew (Lệch tải phân vùng)", "cat": "kafka", "cat_label": "Kafka", "plain": "Hiện tượng dữ liệu dồn cục quá nhiều vào 1 phân vùng trong khi các phân vùng khác gần như rảnh rỗi, làm chậm toàn hệ thống.", "analogy": "Quầy thu ngân số 3 xếp 85 người còn quầy 1 và 2 chỉ có 7 người.", "pigdata": "Trước khi sửa, BTCUSDT + ETHUSDT dồn 85.2% vào P2; sau khi đổi khóa thành event_id thì cân đều 34.1% / 32.5% / 33.4%.", "aliases": ["Data Skew", "skew", "lệch tải"]}, {"id": "offset", "term": "Offset (Con trỏ đọc Kafka)", "cat": "kafka", "cat_label": "Kafka", "plain": "Số thứ tự tăng dần (0, 1, 2, 3...) gắn cho từng gói tin trên mỗi Partition. Đọc xong bản tin KHÔNG bị xóa, người đọc chỉ cần nhớ số offset mình đã đọc tới.", "analogy": "Giống kẹp đánh dấu trang sách: 2 người có thể đọc chung 1 cuốn sách ở 2 trang khác nhau mà không làm mất chữ của nhau.", "pigdata": "hdfs-sink (30s) và speed-layer (10s) giữ 2 con trỏ offset riêng trên HDFS, cùng đọc trọn vẹn 100% sự kiện.", "aliases": ["Offset", "offset", "offsets"]}, {"id": "broker", "term": "Kafka Broker", "cat": "kafka", "cat_label": "Kafka", "plain": "Một máy chủ (hoặc container) Kafka thực sự lưu trữ dữ liệu trên đĩa và nhận/trả gói tin cho Producer và Consumer.", "analogy": "Một nhân viên điều phối trực tiếp đứng vận hành băng chuyền.", "pigdata": "Bản Dev chạy 1 broker cho nhẹ RAM; bản HA và K3s chạy cụm 3 broker chống mất máy.", "aliases": ["Broker", "broker", "brokers"]}, {"id": "kraft", "term": "KRaft (Kafka Raft)", "cat": "kafka", "cat_label": "Kafka", "plain": "Cơ chế mới của Kafka 4.x cho phép các Broker tự đồng bộ và bầu thủ lĩnh với nhau mà không cần cài thêm phần mềm phụ ZooKeeper như ngày xưa.", "analogy": "Đội nhóm tự họp bầu trưởng nhóm bằng biểu quyết đa số thay vì phải thuê thêm 1 quản lý ngoài.", "pigdata": "Cụm 3 broker KRaft đạt Quorum 2/3, giảm RAM và đơn giản hóa cấu hình Docker/K8s.", "aliases": ["KRaft", "Raft", "Quorum", "ZooKeeper"]}, {"id": "rf", "term": "Replication Factor (RF)", "cat": "kafka", "cat_label": "Kafka", "plain": "Số bản sao của cùng 1 dữ liệu được Kafka tự động chép sang các Broker khác nhau để phòng khi 1 máy chết ổ cứng.", "analogy": "Photo hồ sơ quan trọng thành 2–3 bản rồi cất ở 2–3 tủ sắt khác nhau.", "pigdata": "Dev dùng RF=1; HA/K8s dùng RF=2 (và có thể nâng RF=3 để chịu chết 1 máy mà vẫn ghi liên tục).", "aliases": ["Replication Factor", "RF=1", "RF=2", "RF=3"]}, {"id": "isr", "term": "ISR & min.insync.replicas", "cat": "kafka", "cat_label": "Kafka", "plain": "ISR là danh sách các máy sao lưu đang chép theo kịp máy chính; min.insync.replicas là số máy tối thiểu phải lưu xong thì Kafka mới dám xác nhận 'ghi thành công'.", "analogy": "Quy định phải có ít nhất 2 thủ quỹ cùng ký sổ xác nhận đã cất tiền vào két thì mới đưa biên lai cho khách.", "pigdata": "Cấu hình HA đặt min.insync.replicas=2 để đảm bảo 0 mất dữ liệu đã commit.", "aliases": ["ISR", "min.insync.replicas", "min.ISR"]}, {"id": "acks_idempotence", "term": "acks=all & Idempotence (Lũy đẳng)", "cat": "kafka", "cat_label": "Kafka", "plain": "acks=all bắt Producer chờ toàn bộ máy phụ lưu xong mới yên tâm; Idempotence đảm bảo nếu mạng chập chờn phải gửi lại thì Kafka nhận ra và không ghi đúp thành 2 dòng.", "analogy": "Chuyển khoản có mã giao dịch duy nhất: bấm gửi lại do lag mạng ngân hàng vẫn chỉ trừ tiền đúng 1 lần.", "pigdata": "Bật sẵn enable_idempotence=True trong ingestion/producer.py.", "aliases": ["acks=all", "enable_idempotence", "Idempotence", "idempotent", "lũy đẳng"]}, {"id": "linger_cap", "term": "linger_ms (20ms) & Định lý CAP (CP vs AP)", "cat": "kafka", "cat_label": "Kafka", "plain": "linger_ms=20 là gom tin trong 20 mili-giây gửi 1 mẻ cho nhanh. Định lý CAP nói rằng khi đứt mạng giữa các máy chủ, chỉ chọn được CP (chắc chắn không mất/sai dữ liệu, thà dừng ghi) hoặc AP (ưu tiên ghi tiếp).", "analogy": "Thà tạm đóng quầy 5 giây lúc mất điện để không ghi sai sổ sách (CP) còn hơn ghi bừa rồi thất thoát tiền (AP).", "pigdata": "HA mặc định (RF=2, min.ISR=2) ưu tiên CP — không mất 1 tin nào; nâng RF=3 giúp vừa không mất tin vừa ghi liên tục khi sập 1 broker.", "aliases": ["linger_ms", "CAP", "CP", "AP"]}, {"id": "spark_streaming", "term": "Apache Spark & Structured Streaming", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Công cụ tính toán phân tán xử lý dữ liệu rất lớn trên nhiều nhân CPU cùng lúc; Structured Streaming cho phép xử lý dòng dữ liệu vô tận bằng đúng cú pháp bảng SQL quen thuộc.", "analogy": "Một bảng Excel khổng lồ tự nối dài thêm dòng mới mỗi giây và có nhiều người cùng tính công thức song song.", "pigdata": "Spark 4.3 chạy cả Speed Layer (luồng trực tiếp), HDFS Sink và Batch Layer (tổng hợp + MLlib).", "aliases": ["Spark", "Structured Streaming", "PySpark"]}, {"id": "driver_executor", "term": "Spark Driver vs Spark Executor (JVM)", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Driver là 'ông quản đốc' chạy code Python, lập kế hoạch và giữ bộ nhớ đệm; Executor là 'đội công nhân' chạy trên máy ảo Java (JVM) trực tiếp kéo dữ liệu Kafka và tính toán.", "analogy": "Kiến trúc sư cầm bản vẽ chỉ huy (Driver) và đội thợ trực tiếp xây tường (Executor).", "pigdata": "Container speed-layer là Driver (768 MB RAM); container spark-worker là nơi chứa các JVM Executor (4 cores).", "aliases": ["Driver", "Executor", "Executors", "JVM", "spark-worker", "spark-master"]}, {"id": "microbatch", "term": "Micro-batch & Trigger (10s / 30s)", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Thay vì xử lý lắt nhắt từng gói tin một, Spark cứ sau mỗi khoảng thời gian (Trigger = 10s hoặc 30s) lại gom toàn bộ tin vừa đến thành 1 mẻ nhỏ để chạy cực nhanh.", "analogy": "Xe buýt đón khách cứ 10 giây chạy 1 chuyến thay vì mỗi 1 hành khách lại điều riêng 1 chiếc xe.", "pigdata": "Speed Layer trigger 10s (báo động nhanh); HDFS Sink trigger 30s (tránh tạo quá nhiều file nhỏ).", "aliases": ["micro-batch", "Micro-batch", "Trigger", "trigger"]}, {"id": "sliding_window", "term": "Sliding Window (Cửa sổ trượt 5m / 1m)", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Khung thời gian dài 5 phút, cứ mỗi 1 phút lại trượt sang phải 1 nấc ([10:00–10:05), [10:01–10:06)...) để gom và đếm hành vi của 1 ví trong 5 phút vừa qua.", "analogy": "Camera hành trình luôn lưu gọn đoạn video 5 phút gần nhất, mỗi phút lại cập nhật khung mới.", "pigdata": "Dùng cho luật burst (>=15 lệnh/5m) và smurfing (>=8 ví nhận/5m) trong streaming/rules.py.", "aliases": ["Sliding Window", "cửa sổ trượt", "5m/1m", "5 phút"]}, {"id": "watermark", "term": "Watermark (Ngưỡng nước 2 phút)", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Hạn chót chờ các gói tin bị lag mạng đến muộn (tính bằng giờ mới nhất trừ đi 2 phút). Cửa sổ nào cũ hơn hạn chót sẽ bị đóng và xóa sạch khỏi RAM.", "analogy": "Quán ăn giữ bàn đặt trước tối đa 2 phút; quá giờ mà chưa tới thì dọn bàn nhường chỗ để quán không bao giờ kín chỗ.", "pigdata": "Đặt watermark = 2 minutes giúp Speed Layer chạy 24/7 (13+ giờ) mà bộ nhớ RAM không phình to gây sập.", "aliases": ["Watermark", "watermark", "WM 2m"]}, {"id": "state_store", "term": "State Store", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Bộ nhớ nháp nằm trong RAM của Spark dùng để nhớ tạm số đếm (ví A đã gửi bao nhiêu lệnh, bao nhiêu ví nhận...) trong khi cửa sổ 5 phút đang mở.", "analogy": "Tờ giấy nháp ghi tạm số cốc khách đã gọi trong bữa ăn trước khi in hóa đơn cuối.", "pigdata": "Nhờ Watermark 2 phút, các ô nháp cũ tự động được dọn sạch tránh lỗi tràn RAM (OOM).", "aliases": ["State Store", "state"]}, {"id": "output_mode", "term": "outputMode (update vs append)", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Chế độ xuất kết quả của Spark: 'update' hễ dòng nào vừa đổi (chạm ngưỡng) là xuất báo động NGAY ở nhịp 10s; 'append' bắt ngồi chờ đóng hẳn cửa sổ + hết Watermark mới xuất 1 lần.", "analogy": "Update là thấy cháy báo chuông ngay lập tức; Append là đợi cháy xong hết 7 phút mới gửi báo cáo tổng kết.", "pigdata": "Query window dùng outputMode('update') nên cửa sổ dài 5 phút nhưng báo động vẫn kêu chỉ sau ~7 giây!", "aliases": ["outputMode", "update mode", "append mode"]}, {"id": "broadcast_join", "term": "Broadcast Join vs Shuffle Join", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Khi ghép bảng giao dịch khổng lồ với bảng 22 ngưỡng tiền nhỏ xíu (~2 KB), Broadcast Join chép thẳng bảng nhỏ cho từng máy tự ghép tại chỗ (0 tốn mạng), tránh Shuffle Join phải đẩy tung hàng trăm nghìn giao dịch qua mạng.", "analogy": "Photo bảng giá 1 trang giấy phát cho từng thu ngân cầm sẵn trên tay, thay vì bắt cả siêu thị kéo hàng chạy tới 1 quầy duy nhất để tra giá.", "pigdata": "Luật amount gọi F.broadcast(thresholds_df) giúp lọc cực nhanh không tốn băng thông mạng.", "aliases": ["BroadcastHashJoin", "Broadcast Join", "Broadcast", "Shuffle", "shuffle"]}, {"id": "self_join", "term": "Self-Join (Tự nối luồng 60 giây)", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Ghép luồng giao dịch với chính nó để tìm các cặp (lệnh A đổ tiền VÀO ví X → lệnh B chính ví X đẩy 95–100% tiền RA trong vòng 60 giây).", "analogy": "Soi hai camera cùng lúc: camera 1 thấy ai nhận bọc tiền, camera 2 thấy đúng người đó chuyển bọc tiền đi ngay sau vài chục giây.", "pigdata": "Dùng cho Query #3 (relay) bắt chuỗi rửa tiền Rapid Relay, kèm giới hạn <= 60s để Spark dọn được RAM.", "aliases": ["Self-Join", "Self-join", "self-join"]}, {"id": "checkpoint", "term": "Checkpoint & WAL (Write-Ahead Log)", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Cuốn sổ nhật ký trên ổ đĩa HDFS ghi trước các số offset Kafka sắp xử lý và đã làm xong. Nếu Spark bị tắt ngang, bật lại sẽ đọc sổ làm tiếp đúng chỗ dở — 0 mất dữ liệu.", "analogy": "Lưu tiến độ game trước khi qua màn: mất điện đột ngột bật máy lên chơi tiếp đúng điểm vừa lưu.", "pigdata": "Mỗi query có thư mục checkpoint riêng dưới /pigdata/checkpoints/; thực nghiệm tắt ngang giữ nguyên 12,000/12,000 sự kiện.", "aliases": ["Checkpoint", "checkpoint", "WAL"]}, {"id": "oom", "term": "OOM (Out Of Memory)", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Lỗi chương trình dùng vượt quá dung lượng RAM cho phép nên bị hệ điều hành buộc dừng đột ngột.", "analogy": "Bàn làm việc nhỏ chất quá nhiều giấy không chịu dọn cho đến khi sập bàn.", "pigdata": "Ngăn ngừa OOM bằng Watermark 2m, gọi unpersist() sau cache và khóa heap 512m–768m.", "aliases": ["OOM", "unpersist"]}, {"id": "event_time", "term": "Event Time vs Processing Time", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Event Time là thời điểm giao dịch thực sự xảy ra ở sàn/blockchain; Processing Time là giờ đồng hồ của máy tính mình lúc nhận được gói tin.", "analogy": "Event Time là giờ ghi trên biên lai mua hàng; Processing Time là giờ kế toán nhận được tờ biên lai đó.", "pigdata": "Mọi cửa sổ trượt đều tính theo event_time (UTC) để mạng lag hay chạy lại lịch sử vẫn ra kết quả y hệt.", "aliases": ["Event Time", "event_time", "Processing Time"]}, {"id": "ansi_mode", "term": "ANSI Mode (Spark 4)", "cat": "spark", "cat_label": "Spark Streaming", "plain": "Chế độ kiểm tra kiểu dữ liệu nghiêm ngặt bật mặc định từ Spark 4.0: hễ tràn số nguyên hay ép kiểu sai là báo lỗi ngay thay vì im lặng trả về null gây sai ngầm.", "analogy": "Máy tính bấm sai phép chia cho 0 thì báo ERROR ngay thay vì âm thầm hiện số 0.", "pigdata": "Buộc streaming/schema.py dùng F.timestamp_millis() thay vì ép kiểu sang int32 bị tràn mốc năm 2038.", "aliases": ["ANSI", "timestamp_millis"]}, {"id": "hdfs", "term": "HDFS (Hadoop Distributed File System)", "cat": "hdfs", "cat_label": "HDFS & Parquet", "plain": "Hệ thống kho lưu trữ tệp phân tán có khả năng chia dữ liệu khổng lồ ra nhiều máy chủ khác nhau, đóng vai trò 'bộ nhớ dài hạn' của cả hệ thống.", "analogy": "Hệ thống nhà kho lưu trữ hồ sơ trung tâm chia làm nhiều phân khu chống cháy nổ.", "pigdata": "Chứa dữ liệu gốc Parquet (/pigdata/events), sổ Checkpoint, lịch sử ngưỡng F1 và mô hình AI MLlib.", "aliases": ["HDFS", "Master Dataset"]}, {"id": "namenode", "term": "NameNode vs DataNode", "cat": "hdfs", "cat_label": "HDFS & Parquet", "plain": "NameNode là 'thủ thư' chỉ giữ danh sách tên file và biết mảnh nào nằm ở đâu; DataNode là 'kệ sách' thực sự lưu các khối dữ liệu trên ổ cứng.", "analogy": "Quầy tra cứu mục lục thư viện (NameNode) chỉ đường đến đúng dãy kệ chứa sách (DataNode).", "pigdata": "Dev chạy 1 NameNode + 1 DataNode; K3s chạy 1 NameNode + 2 DataNode (nhân đôi dữ liệu rep=2).", "aliases": ["NameNode", "DataNode", "namenode", "datanode"]}, {"id": "parquet", "term": "Parquet & Nén Snappy", "cat": "hdfs", "cat_label": "HDFS & Parquet", "plain": "Định dạng file lưu dữ liệu THEO TỪNG CỘT (khác JSON/CSV lưu theo từng hàng) kết hợp thuật toán nén siêu nhanh Snappy, giúp đọc phân tích gọn nhẹ và nhanh gấp nhiều lần.", "analogy": "Thay vì đọc hết cả 15 trang hồ sơ của từng người chỉ để cộng cột 'Số tiền', Parquet gom sẵn riêng cột 'Số tiền' vào 1 trang duy nhất.", "pigdata": "hdfs-sink ghi toàn bộ giao dịch sang Parquet chia theo thư mục date/hour.", "aliases": ["Parquet", "parquet", "Snappy"]}, {"id": "pruning", "term": "Partition Pruning & Column Pruning", "cat": "hdfs", "cat_label": "HDFS & Parquet", "plain": "Hai mẹo bỏ qua dữ liệu thừa: Partition Pruning chỉ mở đúng thư mục ngày/giờ cần tìm; Column Pruning chỉ đọc đúng vài cột cần tính trong file Parquet.", "analogy": "Cần xem doanh thu hôm nay thì mở thẳng ngăn 'Hôm nay' và chỉ liếc đúng cột 'Thành tiền', bỏ qua 99% hồ sơ cũ.", "pigdata": "Giúp Batch Layer chạy F1-tuning chỉ phải đọc đúng 4/15 cột của đúng 24 giờ gần nhất.", "aliases": ["Partition Pruning", "Column Pruning"]}, {"id": "small_files", "term": "Small Files Problem (Bài toán file nhỏ)", "cat": "hdfs", "cat_label": "HDFS & Parquet", "plain": "Nếu ghi hàng triệu file li ti vài KB lên HDFS, NameNode sẽ tốn sạch RAM chỉ để ghi nhớ tên từng file đó và làm hệ thống chậm rì.", "analogy": "Thay vì đóng thành 1 cuốn sổ dày, mỗi dòng ghi ra 1 mẩu giấy rời làm tràn ngập tủ mục lục.", "pigdata": "Khắc phục bằng cách đặt trigger hdfs-sink = 30 giây để gom nhiều nghìn bản ghi vào 1 file Parquet lớn.", "aliases": ["Small Files", "small files"]}, {"id": "immutable", "term": "Append-only / Immutable (Bất biến)", "cat": "hdfs", "cat_label": "HDFS & Parquet", "plain": "Dữ liệu gốc lưu xuống kho chỉ được ghi thêm mới, tuyệt đối không sửa đè hay xóa bỏ lịch sử.", "analogy": "Sổ kế toán viết bằng bút mực không tẩy xóa — sai thì ghi dòng điều chỉnh hoặc tính lại từ gốc.", "pigdata": "Nhờ giữ nguyên dữ liệu gốc trên HDFS, sau này đổi luật hay thêm Spark MLlib ta vẫn chạy lại được toàn bộ lịch sử.", "aliases": ["Append-only", "Immutable", "bất biến"]}, {"id": "replay", "term": "Replay (Phát lại dữ liệu)", "cat": "hdfs", "cat_label": "HDFS & Parquet", "plain": "Đọc dữ liệu giao dịch thật đã lưu trong kho HDFS và bơm ngược lại Kafka với tốc độ tua nhanh 2×, 4×, 8× để thử tải hệ thống.", "analogy": "Tua nhanh băng ghi hình giao thông giờ cao điểm lên gấp 8 lần để thử sức chịu đựng của hệ thống đèn tín hiệu.", "pigdata": "batch/replay.py --shift-to-now --multiplier 8 đạt thông lượng cực đại 32,135 sự kiện/giây.", "aliases": ["Replay", "replay", "shift-to-now"]}, {"id": "ground_truth", "term": "Ground Truth (Nhãn đáp án gốc)", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Cờ đánh dấu sự kiện nào thực sự là gian lận (is_injected=true/false) để làm 'đáp án chuẩn' chấm điểm và huấn luyện AI.", "analogy": "Tờ đáp án của thầy giáo chỉ mở ra lúc chấm bài, học sinh lúc làm bài tuyệt đối không được nhìn trộm.", "pigdata": "Luật gian lận và đầu vào MLlib bị cấm hoàn toàn đụng vào is_injected — chỉ dùng ở bước tính điểm và làm nhãn y.", "aliases": ["Ground Truth", "ground truth", "is_injected"]}, {"id": "tp_fp_fn", "term": "TP · FP · FN (Ma trận nhầm lẫn)", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "3 con số chấm điểm báo động: TP = bắt ĐÚNG kẻ gian; FP = bắt OAN người bình thường (báo động giả); FN = bỏ LỌT kẻ gian không phát hiện.", "analogy": "Chuông chống trộm kêu đúng lúc có trộm là TP; kêu vì gió thổi là FP; trộm vào nhà mà im re là FN.", "pigdata": "LiveScore đếm liên tục TP/FP/FN trực tuyến mỗi 10 giây và gửi lên Dashboard.", "aliases": ["True Positive", "False Positive", "False Negative", "TP/FP/FN"]}, {"id": "precision", "term": "Precision (Độ chuẩn xác)", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Trong 100 lần chuông báo động kêu, có bao nhiêu lần thực sự là gian lận thật (TP / (TP + FP)).", "analogy": "Đo xem cậu bé chăn cừu có hay 'hô sói giả' không — Precision 98% nghĩa là 100 lần hô thì 98 lần có sói thật.", "pigdata": "F1-tuning giúp nâng Precision từ 56.1% (báo oan tràn lan) lên 98.1% (luật cứng) và 92.0% (MLlib).", "aliases": ["Precision", "precision"]}, {"id": "recall", "term": "Recall (Độ phủ / Tỷ lệ bắt trúng)", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Trong 100 vụ gian lận thực sự xảy ra, hệ thống tóm được bao nhiêu vụ (TP / (TP + FN)).", "analogy": "Có 10 tên trộm lẻn vào, tóm được 9 tên là Recall 90%, tóm đủ 10 tên là Recall 100%.", "pigdata": "Spark MLlib nâng Incident Recall từ 89.4% (luật cứng bị lọt ca lách ngưỡng) lên trọn vẹn 100%.", "aliases": ["Recall", "recall"]}, {"id": "f1_score", "term": "F1-Score & F1-Tuning", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Điểm trung bình điều hòa cân bằng giữa Precision và Recall (2·P·R / (P+R)). F1 chỉ cao khi VỪA ít bắt oan VỪA ít bỏ lọt.", "analogy": "Giống điểm tổng kết bắt buộc cả Toán lẫn Văn đều cao — học lệch 1 môn là điểm tụt mạnh ngay.", "pigdata": "Batch Layer thử 5 mức ngưỡng ứng viên cho từng đồng coin và chọn mức nào có F1 cao nhất.", "aliases": ["F1-Score", "F1-tuning", "F1-Tuning", "F1-tuned", "fit_thresholds"]}, {"id": "incident_key", "term": "Alert-level vs Incident-level (incident_key)", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Precision tính trên từng cảnh báo lẻ, nhưng Recall phải gom toàn bộ 20 lệnh của cùng 1 vụ Burst về đúng 1 mã vụ việc (incident_key) để mỗi vụ gian lận có trọng số ngang nhau.", "analogy": "1 tên trộm bẻ khóa 20 lần vẫn chỉ là 1 vụ trộm, không thể tính bằng 20 vụ khác nhau để che lấp vụ cướp ngân hàng bị bỏ lọt.", "pigdata": "Trích incident_key bằng regex ở streaming/schema.py giúp đo Recall trung thực tuyệt đối.", "aliases": ["incident_key", "Incident Recall", "Incident-level", "Alert-level"]}, {"id": "quantile", "term": "Quantile / Phân vị (p99.5, p99.99)", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Mức ngưỡng cắt theo phần trăm dữ liệu bình thường: p99.5 nghĩa là cao hơn 99.5% giao dịch sạch và mặc nhiên để lọt 0.5% giao dịch thật vượt ngưỡng (trên 233k lệnh/giờ, 0.5% = ~1,166 báo oan!).", "analogy": "Nếu quy định ai cao hơn 99.5% dân số là 'người ngoài hành tinh' thì trong 1 triệu người vẫn có tới 5,000 người cao bình thường bị bắt oan.", "pigdata": "Nâng từ p99.5 cố định lên F1-tuning (p99.99 cho BTCUSDT) làm báo oan giảm 100 lần.", "aliases": ["Quantile", "quantile", "p99.5", "p99.99", "p99.0", "phân vị"]}, {"id": "cv", "term": "CV (Hệ số biến thiên = std / avg)", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Tỷ số giữa độ lệch chuẩn và trung bình để đo xem một loạt số tiền có 'đều tăm tắp' giống nhau hay không — không phụ thuộc đơn vị BTC hay USD.", "analogy": "Người bình thường chi tiêu lúc 20k lúc 2 triệu (CV rất lớn ~1.2); kẻ chia nhỏ tiền lúc nào cũng gửi 9.8–9.9 triệu đều tăm tắp (CV cực bé ~0.02).", "pigdata": "Luật Smurfing bắt khi CV <= 0.10; trong MLlib có điều kiện count >= 2 để ví chỉ gửi 1 lần không bị hiểu nhầm thành CV = 0.", "aliases": ["CV", "sender_amount_cv"]}, {"id": "mllib_feature", "term": "Spark MLlib & 11 Đặc trưng (Features)", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Spark MLlib là thư viện Học máy (AI) tích hợp sẵn trong Spark; Feature là 11 con số mô tả hành vi giao dịch (quy mô, tần suất, độ đều CV, tự chuyển tiền thừa, chênh lệch relay...) đưa cho AI phân tích.", "analogy": "Feature giống các triệu chứng bác sĩ khám (sốt bao nhiêu độ, nhịp tim, huyết áp) để chẩn đoán bệnh chính xác.", "pigdata": "Xây dựng trong batch/ml.py, chạy huấn luyện trên Batch Layer và chấm điểm trực tiếp ở Query #5 (ml).", "aliases": ["MLlib", "Spark MLlib", "Feature", "features", "đặc trưng"]}, {"id": "data_leakage", "term": "Data Leakage (Rò rỉ đáp án)", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Lỗi nghiêm trọng khi vô tình đưa thông tin tiết lộ đáp án (như source='injector' hay mã event_id) vào đầu vào cho AI học → AI 'gian lận' đạt 100% ảo nhưng ra thực tế hoàn toàn mù.", "analogy": "Cho học sinh ôn đề thi có in sẵn đáp án ở góc giấy: đi thi thử được 10 điểm nhưng ra đề thật làm 0 điểm.", "pigdata": "tests/test_ml.py có bài kiểm tra tự động cấm tuyệt đối các cột cấm lọt vào FEATURE_COLUMNS.", "aliases": ["Data Leakage", "leakage", "Leakage", "Zero-Leakage"]}, {"id": "class_weight", "term": "Class Imbalance & class_weight", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Khi dữ liệu gian lận chỉ chiếm ~2% còn người sạch chiếm 98%, AI dễ lười đoán sạch hết cho xong. Gắn class_weight phạt nặng gấp tới 25 lần mỗi khi bỏ lọt kẻ gian buộc AI phải học thật kỹ.", "analogy": "Trong kỳ thi mà câu khó chỉ chiếm 2%, nhân hệ số câu đó lên 25 điểm để không ai dám bỏ qua.", "pigdata": "Tính tự động trong _add_class_weights() ở batch/ml.py (cắt trần 25.0).", "aliases": ["Class Imbalance", "class_weight", "mất cân bằng"]}, {"id": "holdout_split", "term": "Train/Test Holdout & Incident-Grouped Split", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "Dùng 80% dữ liệu cho AI học và giấu kín 20% (holdout) để chấm điểm khách quan. Phải gom trọn cùng 1 vụ gian lận (incident_key) vào chung 1 bên để không xé đôi vụ tấn công làm lộ đề.", "analogy": "Ôn tập trên 8 đề, còn 2 đề mới tinh hoàn toàn khác vụ việc để kiểm tra năng lực thật.", "pigdata": "Áp dụng trên 25,002 sự kiện (4,987 sự kiện holdout / 47 vụ gồm cả biến thể lách luật).", "aliases": ["Holdout", "holdout", "Incident-Grouped", "Train/Test"]}, {"id": "rf_gbt_auc", "term": "RandomForest · GBT · AUC-ROC & AUC-PR", "cat": "ml", "cat_label": "Đo lường & MLlib", "plain": "RandomForest là hội đồng 40 cây quyết định cùng bỏ phiếu; GBT là 30 cây học nối tiếp sửa lỗi cho nhau. AUC-ROC / AUC-PR là điểm tổng quát 0–100% đo sức phân biệt gian lận ở mọi ngưỡng (AUC-PR rất khắt khe khi gian lận hiếm).", "analogy": "RandomForest như hội đồng 40 giám khảo chấm độc lập rồi lấy đa số; GBT như làm bài xong chấm chữa sai rồi làm vòng tiếp theo.", "pigdata": "RandomForest thắng chọn lưu xuống HDFS: F1 95.8%, Recall 100%, AUC-ROC 99.95%, AUC-PR 98.1%.", "aliases": ["RandomForest", "RandomForestClassifier", "GBT", "GBTClassifier", "AUC-PR", "AUC-ROC"]}, {"id": "elasticsearch", "term": "Elasticsearch (Index · Document · Keyword · Aggregation)", "cat": "serving", "cat_label": "ES, Docker & K8s", "plain": "Cơ sở dữ liệu tìm kiếm & thống kê siêu tốc: Index như 1 bảng, Document là 1 dòng JSON, kiểu keyword giúp gom nhóm đếm hàng triệu bản ghi (Aggregation) trong vài mili-giây.", "analogy": "Bảng tra mục lục ở cuối sách giáo khoa giúp mở đúng trang cần tìm trong tích tắc thay vì lật đọc từ đầu sách.", "pigdata": "Quản lý 5 index (alerts, metrics, realtime_view, batch_view, thresholds) phục vụ Dashboard và Grafana.", "aliases": ["Elasticsearch", "Aggregation", "aggregations", "Doc Values", "keyword"]}, {"id": "bulk_upsert", "term": "Bulk NDJSON & Upsert (upsert_only)", "cat": "serving", "cat_label": "ES, Docker & K8s", "plain": "Bulk NDJSON gom nhiều dòng JSON gửi 1 gói qua mạng cho nhanh. Upsert nghĩa là 'có rồi thì cập nhật, chưa có thì tạo mới' — riêng mốc phát hiện đầu tiên được khóa (upsert_only) không cho ghi đè.", "analogy": "Gửi 1 thùng bưu kiện thay vì 100 bưu thiếp lẻ; khi cập nhật số tiền vụ án vẫn giữ nguyên giờ báo án đầu tiên.", "pigdata": "AlertSink dùng Bulk upsert để giữ nguyên latency_ms ban đầu ~7.1s khi cửa sổ tiếp tục nhận thêm lệnh.", "aliases": ["Bulk NDJSON", "NDJSON", "Upsert", "upsert", "upsert_only", "AlertSink"]}, {"id": "sha1_alert_id", "term": "SHA-1 & Khóa định danh chống trùng (alert_id)", "cat": "serving", "cat_label": "ES, Docker & K8s", "plain": "Dùng hàm băm SHA-1 biến (tên luật + địa chỉ ví + mốc thời gian đầu) thành 1 mã khóa cố định duy nhất để 5 cửa sổ trượt liên tiếp tự gộp về đúng 1 cảnh báo, không bị nhân 5 lần.", "analogy": "Gán 1 mã hồ sơ duy nhất cho cùng 1 sự việc — 5 người cùng báo cáo vẫn cập nhật vào chung 1 tờ hồ sơ.", "pigdata": "Xây dựng trong streaming/rules.py cho mọi luật cảnh báo.", "aliases": ["SHA-1", "sha1", "alert_id"]}, {"id": "grafana", "term": "Grafana & Auto-Provisioning", "cat": "serving", "cat_label": "ES, Docker & K8s", "plain": "Phần mềm vẽ biểu đồ giám sát chuyên nghiệp kết nối thẳng Elasticsearch, được nạp sẵn file cấu hình để khởi động là có ngay biểu đồ mà không cần vẽ tay.", "analogy": "Bảng đồng hồ táp-lô ô tô đã lắp sẵn từ nhà máy, nổ máy là kim tốc độ và nhiệt độ tự chạy.", "pigdata": "Chạy tại cổng :3001 song song với PigData Dashboard tối giản tại :3000.", "aliases": ["Grafana", "auto-provisioned", "Provisioning"]}, {"id": "docker", "term": "Docker · Container · Bridge Network & Volume", "cat": "serving", "cat_label": "ES, Docker & K8s", "plain": "Container đóng gói sẵn code + thư viện thành 1 hộp chạy ở máy nào cũng giống hệt nhau; Bridge Network là mạng nội bộ nối các hộp; Volume là ổ đĩa lưu bền vững không mất khi tắt hộp.", "analogy": "Thùng container vận tải chuẩn hóa: đặt lên tàu, xe tải hay máy nào cũng vừa khít và không bị lẫn đồ của nhau.", "pigdata": "docker-compose.yml bật trọn bộ 15 dịch vụ chỉ bằng 1 câu lệnh duy nhất.", "aliases": ["Docker", "Container", "container", "Bridge Network", "Volume"]}, {"id": "heap", "term": "JVM Heap (512m / 768m)", "cat": "serving", "cat_label": "ES, Docker & K8s", "plain": "Hạn mức RAM tối đa cho phép các phần mềm chạy trên Java (Kafka, Elasticsearch, Spark) sử dụng, tránh tình trạng 1 dịch vụ chiếm sạch RAM làm treo máy.", "analogy": "Khoán ngân sách trần cho từng phòng ban để tổng chi tiêu luôn nằm gọn trong 6 GB RAM laptop.", "pigdata": "Khóa Kafka 512m, Elasticsearch 512m, Spark Driver 768m giúp chạy cả 15 dịch vụ êm ru.", "aliases": ["Heap", "heap", "512m"]}, {"id": "k8s_core", "term": "Kubernetes (K3s) · Pod · Deployment · StatefulSet · PVC", "cat": "serving", "cat_label": "ES, Docker & K8s", "plain": "Hệ thống tự động điều phối container trên nhiều máy chủ: Pod bọc container; Deployment quản lý app không lưu đĩa (chết tự đẻ lại); StatefulSet + PVC quản lý CSDL có tên cố định và ổ đĩa riêng.", "analogy": "Ban quản lý tòa nhà: tự chia phòng cho các nhóm (Pod), ai nghỉ ốm tự điều người thay (Deployment), còn phòng két sắt luôn cố định đúng số phòng và ổ khóa (StatefulSet + PVC).", "pigdata": "deploy/k8s/base triển khai cụm K3s 3 node cho Kafka, HDFS, Spark, Elasticsearch và Dashboard.", "aliases": ["Kubernetes", "K3s", "K8s", "Pod", "Deployment", "StatefulSet", "PVC"]}, {"id": "k8s_ha", "term": "CronJob · podAntiAffinity · PDB & Operators", "cat": "serving", "cat_label": "ES, Docker & K8s", "plain": "CronJob chạy theo lịch rồi tự trả RAM; podAntiAffinity ép các bản sao nằm ở các máy vật lý khác nhau; PDB cam kết luôn giữ ít nhất 1 bản đang sống; Operator là robot tự vận hành Kafka/Spark/ES.", "analogy": "Không bỏ tất cả trứng vào cùng 1 giỏ (podAntiAffinity) và chỉ bật máy giặt đúng giờ cần giặt rồi tắt (CronJob).", "pigdata": "Batch Layer chạy bằng CronJob 0 * * * *; Kafka/Spark Worker có podAntiAffinity + PDB >= 1.", "aliases": ["CronJob", "podAntiAffinity", "PDB", "Strimzi", "ECK", "Operators"]}, {"id": "perf_terms", "term": "Soak Test · Throughput (ev/s) & Latency (p50)", "cat": "serving", "cat_label": "ES, Docker & K8s", "plain": "Soak Test là chạy thử bền bỉ nhiều giờ liên tục; Throughput là số giao dịch xử lý được mỗi giây (ev/s); Latency p50 là thời gian trễ trung vị (nửa số cảnh báo nổ nhanh hơn mốc này).", "analogy": "Soak test như chạy thử ô tô liên tục 13 tiếng đường dài; Throughput là lưu lượng xe qua trạm thu phí mỗi giây; Latency là thời gian 1 xe đợi mở thanh chắn.", "pigdata": "Soak test 13+ giờ xử lý 1,327,457 sự kiện (0 lỗi); Throughput đỉnh 32,135 ev/s; Latency p50 = 7.1–14.2s.", "aliases": ["Soak test", "Soak Test", "Throughput", "Thông lượng", "Latency", "ev/s", "p50"]}];
+
+      // 0. Interactive Plain-Vietnamese Glossary & Global Click-to-Explain Popover
+      const GLOSS_BY_ID = Object.fromEntries(GLOSSARY.map((g) => [g.id, g]));
+      const glossGrid = document.getElementById("gloss-grid");
+      const glossEmpty = document.getElementById("gloss-empty");
+      const glossCount = document.getElementById("gloss-count");
+      const glossSearch = document.getElementById("gloss-search");
+      let activeGlossCat = "arch";
+
+      function escHtml(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+
+      function renderGlossary() {
+        const q = glossSearch.value.trim().toLowerCase();
+        const items = GLOSSARY.filter((g) => {
+          const matchCat = q ? true : (activeGlossCat === "all" || g.cat === activeGlossCat);
+          if (!matchCat) return false;
+          if (!q) return true;
+          const hay = `${g.term} ${g.cat_label} ${g.plain} ${g.analogy} ${g.pigdata} ${(g.aliases || []).join(" ")}`.toLowerCase();
+          return hay.includes(q);
+        });
+        glossCount.textContent = `${items.length} / ${GLOSSARY.length} mục`;
+        glossEmpty.classList.toggle("visible", items.length === 0);
+        glossGrid.innerHTML = items.map((g) => `
+          <div class="gloss-entry" data-gid="${g.id}">
+            <div class="gloss-top">
+              <span class="gloss-name">${escHtml(g.term)}</span>
+              <span class="gloss-cat">${escHtml(g.cat_label)}</span>
+            </div>
+            <p class="gloss-plain">${escHtml(g.plain)}</p>
+            <p class="gloss-extra"><strong>Ví dụ:</strong> ${escHtml(g.analogy)}</p>
+            <p class="gloss-extra"><strong>PigData:</strong> ${escHtml(g.pigdata)}</p>
+          </div>
+        `).join("");
+      }
+
+      document.getElementById("gloss-tabs").addEventListener("click", (e) => {
+        const btn = e.target.closest(".seg-item");
+        if (!btn) return;
+        activeGlossCat = btn.dataset.gcat;
+        glossSearch.value = "";
+        document.querySelectorAll("#gloss-tabs .seg-item").forEach((b) => b.classList.toggle("active", b === btn));
+        renderGlossary();
+      });
+      glossSearch.addEventListener("input", renderGlossary);
+      renderGlossary();
+
+      // Floating Term Popover
+      const pop = document.getElementById("term-popover");
+      const popCat = document.getElementById("pop-cat");
+      const popTitle = document.getElementById("pop-title");
+      const popPlain = document.getElementById("pop-plain");
+      const popAnalogy = document.getElementById("pop-analogy");
+      const popPig = document.getElementById("pop-pigdata");
+      let activeTermAnchor = null;
+
+      function closeTermPopover() {
+        pop.classList.remove("open");
+        activeTermAnchor = null;
+      }
+
+      function openTermPopover(termId, anchorEl) {
+        const entry = GLOSS_BY_ID[termId];
+        if (!entry) return;
+        popCat.textContent = entry.cat_label;
+        popTitle.textContent = entry.term;
+        popPlain.textContent = entry.plain;
+        popAnalogy.textContent = entry.analogy;
+        popPig.textContent = entry.pigdata;
+        pop.classList.add("open");
+        activeTermAnchor = anchorEl;
+
+        if (window.innerWidth > 640 && anchorEl) {
+          const rect = anchorEl.getBoundingClientRect();
+          const pw = pop.offsetWidth || 360;
+          const ph = pop.offsetHeight || 220;
+          let left = rect.left + rect.width / 2 - pw / 2;
+          left = Math.max(12, Math.min(left, window.innerWidth - pw - 12));
+          let top = rect.bottom + 8;
+          if (top + ph > window.innerHeight - 12) {
+            top = Math.max(12, rect.top - ph - 8);
+          }
+          pop.style.left = `${Math.round(left)}px`;
+          pop.style.top = `${Math.round(top)}px`;
+        }
+      }
+
+      document.getElementById("pop-close").addEventListener("click", closeTermPopover);
+      document.addEventListener("click", (e) => {
+        const trigger = e.target.closest("[data-term]");
+        if (trigger) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (pop.classList.contains("open") && activeTermAnchor === trigger) {
+            closeTermPopover();
+          } else {
+            openTermPopover(trigger.dataset.term, trigger);
+          }
+          return;
+        }
+        if (pop.classList.contains("open") && !pop.contains(e.target)) {
+          closeTermPopover();
+        }
+      });
+      window.addEventListener("scroll", () => { if (pop.classList.contains("open") && window.innerWidth > 640) closeTermPopover(); }, { passive: true });
+
+      // Auto-decorate technical terms across prose, tables & Q&A (max 1 highlight per term per section)
+      (function decorateTerms() {
+        const aliasMap = new Map();
+        const aliasList = [];
+        for (const g of GLOSSARY) {
+          for (const al of (g.aliases || [])) {
+            const key = al.toLowerCase();
+            if (!aliasMap.has(key) && al.length >= 2) {
+              aliasMap.set(key, g.id);
+              aliasList.push(al);
+            }
+          }
+        }
+        aliasList.sort((a, b) => b.length - a.length);
+        const escaped = aliasList.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        const termRegex = new RegExp(`(?<![\\p{L}\\p{N}_-])(${escaped.join("|")})(?![\\p{L}\\p{N}_-])`, "giu");
+
+        // 1. Make matching inline <code> tokens clickable
+        document.querySelectorAll(".prose-p code, .prose-list code, .callout code, .data-table td code, .qa-body code").forEach((codeEl) => {
+          if (codeEl.closest("pre") || codeEl.dataset.term) return;
+          const raw = codeEl.textContent.trim();
+          const low = raw.toLowerCase();
+          let tid = aliasMap.get(low);
+          if (!tid) {
+            for (const [k, id] of aliasMap.entries()) {
+              if (k.length >= 4 && (low === k || low.startsWith(k + "(") || low.endsWith("." + k) || low.includes(k))) {
+                tid = id;
+                break;
+              }
+            }
+          }
+          if (tid) {
+            codeEl.dataset.term = tid;
+            codeEl.classList.add("term-code");
+            codeEl.setAttribute("tabindex", "0");
+            codeEl.setAttribute("role", "button");
+            codeEl.setAttribute("title", "Bấm để xem giải thích bình dân");
+            codeEl.addEventListener("keydown", (ev) => {
+              if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openTermPopover(tid, codeEl); }
+            });
+          }
+        });
+
+        // 2. Wrap first occurrence per term inside each doc section / article / Q&A item
+        const scopes = document.querySelectorAll(".doc-section > .prose-p, .doc-section > .prose-list, .sub-section, .qa-item, .viz-caption, .tracer-step");
+        scopes.forEach((scope) => {
+          if (scope.closest("#glossary") || scope.closest("#zero-start")) return;
+          const seen = new Set();
+          const targets = scope.matches(".prose-p, .prose-list, .viz-caption, .tracer-step")
+            ? [scope]
+            : Array.from(scope.querySelectorAll(".prose-p, .prose-list li, .callout, .data-table td"));
+          for (const el of targets) {
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+              acceptNode(node) {
+                const p = node.parentElement;
+                if (!p || p.closest("code, pre, button, a, svg, script, .term-btn, summary")) return NodeFilter.FILTER_REJECT;
+                return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+              },
+            });
+            const textNodes = [];
+            let cur;
+            while ((cur = walker.nextNode())) textNodes.push(cur);
+            for (const tn of textNodes) {
+              const txt = tn.nodeValue;
+              termRegex.lastIndex = 0;
+              let m;
+              let lastIdx = 0;
+              let frag = null;
+              while ((m = termRegex.exec(txt)) !== null) {
+                const tid = aliasMap.get(m[0].toLowerCase());
+                if (!tid || seen.has(tid)) continue;
+                seen.add(tid);
+                if (!frag) frag = document.createDocumentFragment();
+                if (m.index > lastIdx) frag.appendChild(document.createTextNode(txt.slice(lastIdx, m.index)));
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "term-btn";
+                btn.dataset.term = tid;
+                btn.textContent = m[0];
+                frag.appendChild(btn);
+                lastIdx = m.index + m[0].length;
+              }
+              if (frag) {
+                if (lastIdx < txt.length) frag.appendChild(document.createTextNode(txt.slice(lastIdx)));
+                tn.parentNode.replaceChild(frag, tn);
+              }
+            }
+          }
+        });
+      })();
 
       // 1. Interactive Lambda Architecture SVG + Packet Tracer
       let activeStage = 0;
@@ -2068,13 +2534,22 @@ Ngưỡng Watermark (2 phút):  W = 10:05:00 - 00:02:00 = 10:03:00
       }
       document.getElementById("jump-search").addEventListener("click", () => { closeMobileMenu(); focusSearch(); });
       document.addEventListener("keydown", (e) => {
-        if (e.key === "/" && document.activeElement !== qaSearch && !e.metaKey && !e.ctrlKey) {
+        const inInput = document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA");
+        if (e.key === "/" && !inInput && !e.metaKey && !e.ctrlKey) {
           e.preventDefault();
           focusSearch();
-        } else if (e.key === "Escape" && document.activeElement === qaSearch) {
-          qaSearch.value = "";
-          applyQaFilter();
-          qaSearch.blur();
+        } else if (e.key === "Escape") {
+          if (pop.classList.contains("open")) {
+            closeTermPopover();
+          } else if (document.activeElement === qaSearch) {
+            qaSearch.value = "";
+            applyQaFilter();
+            qaSearch.blur();
+          } else if (document.activeElement === glossSearch) {
+            glossSearch.value = "";
+            renderGlossary();
+            glossSearch.blur();
+          }
         }
       });
 
