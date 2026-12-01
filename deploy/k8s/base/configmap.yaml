@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pigdata-config
+  namespace: pigdata
+data:
+  KAFKA_BOOTSTRAP: "kafka-0.kafka-headless.pigdata.svc.cluster.local:29092,kafka-1.kafka-headless.pigdata.svc.cluster.local:29092,kafka-2.kafka-headless.pigdata.svc.cluster.local:29092"
+  KAFKA_PARTITIONS: "6"
+  KAFKA_REPLICATION_FACTOR: "2"
+  HDFS_URL: "hdfs://namenode.pigdata.svc.cluster.local:8020"
+  ES_URL: "http://elasticsearch.pigdata.svc.cluster.local:9200"
+  SPARK_MASTER_URL: "spark://spark-master.pigdata.svc.cluster.local:7077"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hadoop-config
+  namespace: pigdata
+data:
+  CORE-SITE.XML_fs.defaultFS: "hdfs://namenode.pigdata.svc.cluster.local:8020"
+  CORE-SITE.XML_fs.default.name: "hdfs://namenode.pigdata.svc.cluster.local:8020"
+  HDFS-SITE.XML_dfs.namenode.rpc-address: "namenode.pigdata.svc.cluster.local:8020"
+  HDFS-SITE.XML_dfs.namenode.name.dir: "/tmp/hadoop/dfs/name"
+  HDFS-SITE.XML_dfs.datanode.data.dir: "/tmp/hadoop/dfs/data"
+  HDFS-SITE.XML_dfs.replication: "2"
+  HDFS-SITE.XML_dfs.permissions.enabled: "false"
+  HDFS-SITE.XML_dfs.namenode.datanode.registration.ip-hostname-check: "false"

@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: namenode
+  namespace: pigdata
+spec:
+  selector:
+    app: hdfs-namenode
+  ports:
+    - name: rpc
+      port: 8020
+      targetPort: 8020
+    - name: webhdfs
+      port: 9870
+      targetPort: 9870
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hdfs-namenode
+  namespace: pigdata
+spec:
+  serviceName: namenode
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hdfs-namenode
+  template:
+    metadata:
+      labels:
+        app: hdfs-namenode
+    spec:
+      containers:
+        - name: namenode
+          image: apache/hadoop:3.4.3
+          command: ["hdfs", "namenode"]
+          securityContext:
+            runAsUser: 0
+          envFrom:
+            - configMapRef:
+                name: hadoop-config
+          env:
+            - name: ENSURE_NAMENODE_DIR
+              value: "/tmp/hadoop/dfs/name"
+          ports:
+            - containerPort: 8020
+              name: rpc
+            - containerPort: 9870
+              name: webhdfs
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet:
+              path: /webhdfs/v1/?op=GETFILESTATUS
+              port: 9870
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          volumeMounts:
+            - name: hdfs-name
+              mountPath: /tmp/hadoop/dfs
+  volumeClaimTemplates:
+    - metadata:
+        name: hdfs-name
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: datanode-headless
+  namespace: pigdata
+spec:
+  clusterIP: None
+  selector:
+    app: hdfs-datanode
+  ports:
+    - name: transfer
+      port: 9866
+      targetPort: 9866
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hdfs-datanode
+  namespace: pigdata
+spec:
+  serviceName: datanode-headless
+  replicas: 2
+  selector:
+    matchLabels:
+      app: hdfs-datanode
+  template:
+    metadata:
+      labels:
+        app: hdfs-datanode
+    spec:
+      containers:
+        - name: datanode
+          image: apache/hadoop:3.4.3
+          command: ["hdfs", "datanode"]
+          securityContext:
+            runAsUser: 0
+          envFrom:
+            - configMapRef:
+                name: hadoop-config
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          volumeMounts:
+            - name: hdfs-data
+              mountPath: /tmp/hadoop/dfs
+  volumeClaimTemplates:
+    - metadata:
+        name: hdfs-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

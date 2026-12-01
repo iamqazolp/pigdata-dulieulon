@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest-binance
+  namespace: pigdata
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ingest-binance
+  template:
+    metadata:
+      labels:
+        app: ingest-binance
+        component: producer
+    spec:
+      containers:
+        - name: ingest
+          image: pigdata-ingest:latest
+          imagePullPolicy: IfNotPresent
+          args: ["--source", "binance"]
+          envFrom:
+            - configMapRef:
+                name: pigdata-config
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest-blockchain
+  namespace: pigdata
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ingest-blockchain
+  template:
+    metadata:
+      labels:
+        app: ingest-blockchain
+        component: producer
+    spec:
+      containers:
+        - name: ingest
+          image: pigdata-ingest:latest
+          imagePullPolicy: IfNotPresent
+          args: ["--source", "blockchain"]
+          envFrom:
+            - configMapRef:
+                name: pigdata-config
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest-injector
+  namespace: pigdata
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ingest-injector
+  template:
+    metadata:
+      labels:
+        app: ingest-injector
+        component: producer
+    spec:
+      containers:
+        - name: ingest
+          image: pigdata-ingest:latest
+          imagePullPolicy: IfNotPresent
+          args: ["--source", "injector", "--rate", "4"]
+          envFrom:
+            - configMapRef:
+                name: pigdata-config
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "96Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"

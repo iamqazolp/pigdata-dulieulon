@@ -1,0 +1,99 @@
+# Spark Operator CRDs (spark-operator v2.x).
+# Install operator first:
+#   helm repo add spark-operator https://kubeflow.github.io/spark-operator
+#   helm install spark-operator spark-operator/spark-operator -n pigdata --create-namespace
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: pigdata-hdfs-sink
+  namespace: pigdata
+spec:
+  type: Python
+  pythonVersion: "3"
+  mode: cluster
+  image: pigdata-spark:latest
+  imagePullPolicy: IfNotPresent
+  mainApplicationFile: local:///app/batch/hdfs_sink.py
+  sparkVersion: "4.3.0"
+  restartPolicy:
+    type: OnFailure
+    onFailureRetries: 5
+    onFailureRetryInterval: 10
+  driver:
+    cores: 1
+    memory: "768m"
+    serviceAccount: spark
+    envFrom:
+      - configMapRef:
+          name: pigdata-config
+  executor:
+    cores: 1
+    instances: 1
+    memory: "768m"
+---
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: pigdata-speed-layer
+  namespace: pigdata
+spec:
+  type: Python
+  pythonVersion: "3"
+  mode: cluster
+  image: pigdata-spark:latest
+  imagePullPolicy: IfNotPresent
+  mainApplicationFile: local:///app/streaming/job.py
+  arguments:
+    - "--shuffle-partitions"
+    - "6"
+  sparkVersion: "4.3.0"
+  restartPolicy:
+    type: OnFailure
+    onFailureRetries: 10
+    onFailureRetryInterval: 10
+  driver:
+    cores: 1
+    memory: "768m"
+    serviceAccount: spark
+    envFrom:
+      - configMapRef:
+          name: pigdata-config
+  executor:
+    cores: 1
+    instances: 2
+    memory: "1024m"
+---
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: ScheduledSparkApplication
+metadata:
+  name: pigdata-batch-layer
+  namespace: pigdata
+spec:
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid
+  successfulRunHistoryLimit: 3
+  failedRunHistoryLimit: 3
+  template:
+    type: Python
+    pythonVersion: "3"
+    mode: cluster
+    image: pigdata-spark:latest
+    imagePullPolicy: IfNotPresent
+    mainApplicationFile: local:///app/batch/run.py
+    arguments:
+      - "--hours"
+      - "24"
+      - "--every"
+      - "0"
+    sparkVersion: "4.3.0"
+    driver:
+      cores: 1
+      memory: "768m"
+      serviceAccount: spark
+      envFrom:
+        - configMapRef:
+            name: pigdata-config
+    executor:
+      cores: 1
+      instances: 2
+      memory: "768m"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Iterable
 
 from aiokafka import AIOKafkaProducer
@@ -10,7 +11,8 @@ from aiokafka.errors import TopicAlreadyExistsError
 from ingestion.schema import Event
 
 TOPIC = "transactions"
-PARTITIONS = 3
+PARTITIONS = int(os.environ.get("KAFKA_PARTITIONS", "3"))
+REPLICATION_FACTOR = int(os.environ.get("KAFKA_REPLICATION_FACTOR", "1"))
 
 log = logging.getLogger(__name__)
 
@@ -19,16 +21,23 @@ def partition_key(event: Event) -> bytes:
     return (event.event_id if event.source == "binance" else event.sender).encode()
 
 
-async def ensure_topic(bootstrap: str, topic: str = TOPIC, partitions: int = PARTITIONS) -> None:
+async def ensure_topic(
+    bootstrap: str,
+    topic: str = TOPIC,
+    partitions: int = PARTITIONS,
+    replication_factor: int = REPLICATION_FACTOR,
+) -> None:
     admin = AIOKafkaAdminClient(bootstrap_servers=bootstrap)
     await admin.start()
     try:
         if topic in await admin.list_topics():
             return
-        response = await admin.create_topics([NewTopic(topic, num_partitions=partitions, replication_factor=1)])
+        response = await admin.create_topics(
+            [NewTopic(topic, num_partitions=partitions, replication_factor=replication_factor)]
+        )
         _, code, *_ = response.topic_errors[0]
         if code == 0:
-            log.info("created topic %s with %d partitions", topic, partitions)
+            log.info("created topic %s with %d partitions (rf=%d)", topic, partitions, replication_factor)
         elif code != TopicAlreadyExistsError.errno:
             raise RuntimeError(f"create_topics {topic} failed with error code {code}")
     finally:

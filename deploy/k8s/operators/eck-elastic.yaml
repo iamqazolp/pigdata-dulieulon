@@ -1,0 +1,49 @@
+# Elastic Cloud on Kubernetes (ECK) manifests.
+# Install ECK operator first:
+#   helm repo add elastic https://helm.elastic.co
+#   helm install elastic-operator elastic/eck-operator -n elastic-system --create-namespace
+apiVersion: elasticsearch.k8s.elastic.co/v1
+kind: Elasticsearch
+metadata:
+  name: pigdata-es
+  namespace: pigdata
+spec:
+  version: 8.19.25
+  http:
+    tls:
+      selfSignedCertificate:
+        disabled: true
+  nodeSets:
+    - name: default
+      count: 1
+      config:
+        node.store.allow_mmap: false
+      podTemplate:
+        spec:
+          containers:
+            - name: elasticsearch
+              env:
+                - name: ES_JAVA_OPTS
+                  value: "-Xms512m -Xmx512m"
+              resources:
+                requests:
+                  cpu: "250m"
+                  memory: "768Mi"
+                limits:
+                  cpu: "1000m"
+                  memory: "1280Mi"
+---
+apiVersion: kibana.k8s.elastic.co/v1
+kind: Kibana
+metadata:
+  name: pigdata-kibana
+  namespace: pigdata
+spec:
+  version: 8.19.25
+  count: 1
+  elasticsearchRef:
+    name: pigdata-es
+  http:
+    tls:
+      selfSignedCertificate:
+        disabled: true

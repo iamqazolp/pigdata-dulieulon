@@ -1,0 +1,123 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hdfs-sink
+  namespace: pigdata
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hdfs-sink
+  template:
+    metadata:
+      labels:
+        app: hdfs-sink
+        component: spark-job
+    spec:
+      containers:
+        - name: hdfs-sink
+          image: pigdata-spark:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - spark-submit
+            - --master
+            - spark://spark-master.pigdata.svc.cluster.local:7077
+            - --conf
+            - spark.cores.max=1
+            - /app/batch/hdfs_sink.py
+          envFrom:
+            - configMapRef:
+                name: pigdata-config
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "768Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1280Mi"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: speed-layer
+  namespace: pigdata
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: speed-layer
+  template:
+    metadata:
+      labels:
+        app: speed-layer
+        component: spark-job
+    spec:
+      containers:
+        - name: speed-layer
+          image: pigdata-spark:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - spark-submit
+            - --master
+            - spark://spark-master.pigdata.svc.cluster.local:7077
+            - --conf
+            - spark.cores.max=2
+            - /app/streaming/job.py
+            - --shuffle-partitions
+            - "6"
+          envFrom:
+            - configMapRef:
+                name: pigdata-config
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "768Mi"
+            limits:
+              cpu: "1500m"
+              memory: "1536Mi"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: batch-layer
+  namespace: pigdata
+spec:
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: batch-layer
+            component: spark-job
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: batch-layer
+              image: pigdata-spark:latest
+              imagePullPolicy: IfNotPresent
+              command:
+                - spark-submit
+                - --master
+                - spark://spark-master.pigdata.svc.cluster.local:7077
+                - --conf
+                - spark.cores.max=1
+                - /app/batch/run.py
+                - --hours
+                - "24"
+                - --every
+                - "0"
+              envFrom:
+                - configMapRef:
+                    name: pigdata-config
+              resources:
+                requests:
+                  cpu: "250m"
+                  memory: "768Mi"
+                limits:
+                  cpu: "1000m"
+                  memory: "1280Mi"
