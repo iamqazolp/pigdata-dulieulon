@@ -1,298 +1,854 @@
-# Walkthrough Chi tiết Toàn bộ Pipeline PigData (Bản Chống Sấy — IT4931)
+# Walkthrough Toàn tập Pipeline PigData — Bản "Chống Sấy" Chi tiết Nhất (IT4931)
 
-Tài liệu này đi **từ đầu tới cuối từng dòng dữ liệu và từng file mã nguồn** trong đồ án **PigData** (Phases 0–8), giải thích rõ **cái gì chạy ở đâu, tại sao lại thiết kế như vậy, cơ chế bên dưới của Kafka/Spark/HDFS/Elasticsearch/Kubernetes hoạt động thế nào**, và đi kèm **25 câu hỏi "sấy" kinh điển** từ giảng viên cùng cách trả lời chắc chắn nhất.
+> **Mục đích tài liệu:** Đây là cẩm nang giải phẫu **toàn bộ đồ án PigData từ Phase 0 đến Phase 8** ở mức **từng file mã nguồn, từng dòng logic PySpark/Kafka/HDFS/Elasticsearch/Kubernetes, từng gói tin JSON biến đổi qua 6 chặng, cơ chế lý thuyết Big Data bên dưới**, kèm **Sổ tay tác chiến mở code tại chỗ** và **Ngân hàng 45 câu hỏi "chống sấy"** từ cơ bản đến xoáy sâu nhất.
 
 ---
 
-## Phần 1. Bản đồ 30 giây của toàn bộ hệ thống
+## Mục lục
+- [Phần 1 · Bản đồ Toàn cảnh: Kiến trúc, Container, Port & File](#phần-1--bản-đồ-toàn-cảnh-kiến-trúc-container-port--file)
+- [Phần 2 · Truy vết 2 Gói tin Thật Xuyên suốt từ WebSocket tới Dashboard UI](#phần-2--truy-vết-2-gói-tin-thật-xuyên-suốt-từ-websocket-tới-dashboard-ui)
+- [Phần 3 · Giải phẫu Chi tiết Từng Tầng & Từng File Mã nguồn (Line-by-Line + Lý thuyết Bên dưới)](#phần-3--giải-phẫu-chi-tiết-từng-tầng--từng-file-mã-nguồn)
+  - [3.1. Tầng Ingestion & Fraud Injector (`ingestion/`)](#31-tầng-ingestion--fraud-injector-ingestion)
+  - [3.2. Tầng Message Queue — Apache Kafka 4.3 KRaft & Định lý CAP](#32-tầng-message-queue--apache-kafka-43-kraft--định-lý-cap)
+  - [3.3. Tầng Speed Layer — Spark Structured Streaming, Watermark & 4 Luật (`streaming/`)](#33-tầng-speed-layer--spark-structured-streaming-watermark--4-luật-streaming)
+  - [3.4. Tầng Storage & Batch Layer — HDFS Parquet, F1-Tuning & Replay (`batch/`)](#34-tầng-storage--batch-layer--hdfs-parquet-f1-tuning--replay-batch)
+  - [3.5. Tầng Serving — Elasticsearch 5 Index, Dashboard UI & Grafana (`serving/`, `deploy/grafana/`)](#35-tầng-serving--elasticsearch-5-index-dashboard-ui--grafana-serving-deploygrafana)
+  - [3.6. Hạ tầng Triển khai — Docker Compose Dev/HA & Kubernetes (`deploy/k8s/`)](#36-hạ-tầng-triển-khai--docker-compose-devha--kubernetes-deployk8s)
+  - [3.7. Thực nghiệm Mở rộng, Chịu lỗi & 62 Automated Tests (`scripts/`, `tests/`)](#37-thực-nghiệm-mở-rộng-chịu-lỗi--62-automated-tests-scripts-tests)
+- [Phần 4 · Sổ tay Tác chiến Bảo vệ Trực tiếp (Live Defense Playbook)](#phần-4--sổ-tay-tác-chiến-bảo-vệ-trực-tiếp-live-defense-playbook)
+- [Phần 5 · Ngân hàng 45 Câu hỏi "Chống Sấy" (Chia 6 Nhóm, Có Bẫy & Số liệu Chứng minh)](#phần-5--ngân-hàng-45-câu-hỏi-chống-sấy)
 
-Trước khi đi vào chi tiết, hãy nhớ đúng **6 chặng** mà một giao dịch đi qua:
+---
+
+## Phần 1 · Bản đồ Toàn cảnh: Kiến trúc, Container, Port & File
+
+### 1.1. Sơ đồ 6 Chặng của Kiến trúc Lambda
 
 ```mermaid
 flowchart LR
-    S1["Chặng 1: Ingestion\ningestion/sources/*.py\ningestion/schema.py"] --> S2["Chặng 2: Kafka KRaft\ningestion/producer.py\ntopic: transactions"]
-    S2 --> S3["Chặng 3: Decode & Enrich\nstreaming/schema.py"]
-    S3 --> S4["Chặng 4: Storage & Batch\nbatch/hdfs_sink.py\nbatch/jobs.py · run.py · replay.py"]
-    S3 --> S5["Chặng 5: Speed Layer\nstreaming/rules.py\nstreaming/metrics.py · job.py"]
-    S4 --> S6["Chặng 6: Serving & UI\nserving/es.py · dashboard.py\nGrafana · deploy/k8s/"]
-    S5 --> S6
-    S6 -. "Reload ngưỡng mỗi 5 phút" .-> S5
+    subgraph CH1["Chặng 1: Ingestion (Python asyncio)"]
+        B["Binance WS\n20 USDT pairs"]
+        BC["Blockchain WS\nBTC UTXO"]
+        FI["Fraud Injector\n~2%, 4 patterns"]
+        PS["PaySim CSV\nOffline fallback"]
+    end
+
+    subgraph CH2["Chặng 2: Kafka 4.3 KRaft"]
+        K["Topic: transactions\nDev: 1 broker, 3p, RF=1\nHA/K8s: 3 brokers, 6p, RF=2"]
+    end
+
+    subgraph CH3["Chặng 3: Decode & Enrich"]
+        DEC["streaming/schema.py\nfrom_json + event_time\n+ asset + incident_key"]
+    end
+
+    subgraph CH4["Chặng 4: Storage & Batch Layer"]
+        SINK["batch/hdfs_sink.py\nParquet date/hour UTC"]
+        HDFS["HDFS Master Dataset\n/pigdata/events"]
+        REP["batch/replay.py\n--shift-to-now --multiplier"]
+        BT["batch/jobs.py + run.py\nHourly Volume · Eval · F1 Tune"]
+    end
+
+    subgraph CH5["Chặng 5: Speed Layer (4 Streaming Queries)"]
+        Q1["Query 1: amount\nBroadcast thresholds"]
+        Q2["Query 2: window\nburst + smurfing, update mode"]
+        Q3["Query 3: relay\nSelf-join 60s, append mode"]
+        Q4["Query 4: traffic\nLiveScore + realtime_view"]
+    end
+
+    subgraph CH6["Chặng 6: Serving & Visualization"]
+        ES["Elasticsearch 8.19\nalerts · metrics · realtime_view\nbatch_view · thresholds"]
+        UI["PigData Dashboard :3000\nGrafana :3001"]
+    end
+
+    B --> K
+    BC --> K
+    FI --> K
+    PS --> K
+
+    K --> DEC
+    DEC --> SINK --> HDFS
+    HDFS --> REP -.-> K
+    HDFS --> BT
+
+    DEC --> Q1 --> ES
+    DEC --> Q2 --> ES
+    DEC --> Q3 --> ES
+    DEC --> Q4 --> ES
+    BT --> ES
+    ES -. "ThresholdCache reload mỗi 5 phút" .-> Q1
+    ES --> UI
 ```
 
-### Bảng tra nhanh: Hỏi tới thành phần nào → mở đúng file đó
+**Nếu chỉ có 30 giây để mở bài trước giảng viên, hãy nói đúng 4 câu này:**
+1. **Dữ liệu đầu vào:** Hệ thống trộn ~98% giao dịch tài chính thời gian thực từ **Binance WebSocket** (20 cặp USDT) và **Bitcoin Mempool** (Blockchain.info) với ~2% giao dịch gian lận có nhãn (`is_injected=true`) do **Fraud Injector** sinh theo 4 kịch bản, chuẩn hóa về chung **1 schema 10 trường** trước khi đưa vào **Apache Kafka 4.3 KRaft**.
+2. **Hai nhánh Lambda đọc độc lập từ Kafka:** Nhánh **Batch** dùng `hdfs-sink` lưu toàn bộ dữ liệu gốc bất biến xuống **HDFS dạng Parquet** phân vùng `date/hour` (UTC); mỗi giờ `batch-layer` chạy lại để tính thống kê, đánh giá lịch sử và **tối ưu ngưỡng số tiền theo F1** cho từng tài sản.
+3. **Nhánh Speed Layer:** Chạy **4 Spark Structured Streaming queries song song** (mỗi query có checkpoint HDFS riêng, watermark 2 phút) dùng **chung bộ luật `streaming/rules.py`** với Batch Layer, tự nạp ngưỡng mới từ Elasticsearch mỗi 5 phút (`ThresholdCache`) và tính trực tuyến `Precision / Recall / F1` (`LiveScore`).
+4. **Tầng Serving & Hạ tầng:** Toàn bộ cảnh báo, chỉ số, góc nhìn realtime/batch và ngưỡng được phục vụ qua **5 index Elasticsearch**, hiển thị trên **PigData Dashboard tối giản** (`:3000`, đã kiểm định `impeccable detect` đạt 0 lỗi) cùng **Grafana auto-provisioned** (`:3001`); toàn cụm triển khai được trên cả **Docker Compose Dev/HA** và **Kubernetes (K3s + Operators)**.
 
-| Thành phần | File chính | Vai trò trong 1 câu |
+---
+
+### 1.2. Bản đồ Toàn bộ 14 Service trong `docker-compose.yml` (+ Overlay `docker-compose.ha.yml`)
+
+| # | Service | Image / Build | Port ngoài → trong | Giới hạn Tài nguyên | Phụ thuộc (`depends_on`) | Vai trò cụ thể |
+|---|---|---|---|---|---|---|
+| 1 | `kafka` | `apache/kafka:4.3.1` | `19092 → 19092` (`29092` nội bộ, `9093` KRaft) | Heap `512m` (HA: `384m × 3` brokers) | — | Message Queue KRaft (không ZooKeeper); `healthcheck` gọi `kafka-broker-api-versions.sh` |
+| 2 | `kafka-ui` | `ghcr.io/kafbat/kafka-ui` | `8081 → 8080` | nhẹ | `kafka` healthy | Giao diện web kiểm tra topic `transactions`, partition, consumer offset |
+| 3 | `ingest-binance` | `ingestion/Dockerfile` | — | Python asyncio (~50 MB) | `kafka` healthy | Đọc 20 cặp `@trade` từ Binance WS → Kafka |
+| 4 | `ingest-blockchain` | `ingestion/Dockerfile` | — | Python asyncio (~50 MB) | `kafka` healthy | Đọc `unconfirmed_sub` từ Blockchain WS → fan-out UTXO → Kafka |
+| 5 | `ingest-injector` | `ingestion/Dockerfile` | — | Python asyncio (~40 MB) | `kafka` healthy | Sinh 4 mẫu gian lận tốc độ mặc định `4 ev/s` (~2% luồng) → Kafka |
+| 6 | `namenode` | `apache/hadoop:3.4.3` | `9870 → 9870` (Web UI), `8020` RPC | Volume `hdfs-name` | — | Quản lý metadata cây thư mục & block HDFS; `healthcheck` chờ `safemode OFF` |
+| 7 | `datanode` | `apache/hadoop:3.4.3` | `9866` nội bộ | Volume `hdfs-data` | `namenode` | Lưu các block Parquet vật lý & thư mục checkpoint Spark |
+| 8 | `elasticsearch` | `elasticsearch:8.19.25` | `9200 → 9200` | Heap `512m`, Volume `es-data` | — | Lưu 5 index serving (`alerts`, `metrics`, `realtime_view`, `batch_view`, `thresholds`) |
+| 9 | `spark-master` | `deploy/spark/Dockerfile` (`apache/spark:4.3.0-python3`) | `8080 → 8080` (Web UI), `7077` RPC | Driver/Master | — | Điều phối tài nguyên cụm Spark Standalone |
+| 10 | `spark-worker` | `pigdata-spark` | — | `4 cores`, `3g RAM` (HA thêm `spark-worker-2`: `2c/2g`) | `spark-master` | Chạy các Spark Executor cho 3 job Spark bên dưới |
+| 11 | `hdfs-sink` | `pigdata-spark` | — | `spark.cores.max=1`, Driver/Exec `768m` | Kafka + HDFS + ES + Worker | Streaming job: Kafka → HDFS Parquet (`trigger=30s`, `maxOffsets=200k`) |
+| 12 | `speed-layer` | `pigdata-spark` | — | `spark.cores.max=2` (HA: `4`), Driver/Exec `768m` | Kafka + HDFS + ES + Worker | Streaming job: 4 queries phát hiện gian lận → Elasticsearch (`trigger=10s`) |
+| 13 | `batch-layer` | `pigdata-spark` | — | `spark.cores.max=1`, Driver/Exec `768m` | Kafka + HDFS + ES + Worker | Batch job chạy mỗi 3600s (`--hours 24`): volume, eval, F1-tune ngưỡng |
+| 14 | `dashboard` | `serving/Dockerfile` | `3000 → 3000` | Python stdlib (~30 MB) | `elasticsearch` healthy | Web UI tối giản + API `/api/overview`, `/api/health` |
+| 15 | `grafana` | `grafana/grafana-oss:11.6.0` | `3001 → 3000` | ~180 MB | `elasticsearch` healthy | Dashboard chuẩn công nghiệp, tự động nạp datasource + JSON dashboard |
+
+> **Để ý sự khít khao tài nguyên trên máy cá nhân 6 GB RAM:** Worker có đúng **`4 cores`** = `hdfs-sink (1 core)` + `speed-layer (2 cores)` + `batch-layer (1 core)`. Nếu không giới hạn `--conf spark.cores.max=...`, Spark Standalone mặc định cho job đầu tiên chiếm sạch cả 4 cores → hai job còn lại bị treo ở trạng thái `WAITING` mãi mãi!
+
+---
+
+### 1.3. Bản đồ Toàn bộ Thư mục & File Mã nguồn
+
+| Thư mục / File | Dòng code | Vai trò chính |
 |---|---|---|
-| Schema chuẩn (Python) | `ingestion/schema.py` | Định nghĩa `@dataclass(frozen=True) Event` 10 trường + validate đầu vào |
-| Kết nối WebSocket bền | `ingestion/sources/ws.py` | Tự kết nối lại (exponential backoff 1s→30s), xoay mirror, nạp CA macOS |
-| 4 nguồn dữ liệu | `ingestion/sources/{binance,blockchain,injector,paysim}.py` | Parse JSON/CSV thô thành `list[Event]` |
-| Kafka Producer | `ingestion/producer.py` | Tạo topic, định tuyến `partition_key()`, gửi idempotent |
-| Schema & Enrich (Spark) | `streaming/schema.py` | Parse JSON từ Kafka, tạo `event_time`, `date/hour`, `asset`, `incident_key` |
-| 4 luật phát hiện (dùng chung) | `streaming/rules.py` | `amount_alerts`, `window_alerts` (`burst`+`smurfing`), `relay_alerts` |
-| Chấm điểm trực tuyến | `streaming/metrics.py` | `LiveScore` tính TP/FP/FN, alert-level Precision, incident-level Recall |
-| Speed Layer Entrypoint | `streaming/job.py` | Chạy 4 streaming query song song có checkpoint + `ThresholdCache` + `AlertSink` |
-| Lưu trữ HDFS Parquet | `batch/hdfs_sink.py` | Ghi toàn bộ luồng Kafka xuống HDFS dạng Parquet theo `date/hour` (UTC) |
-| Phát lại dữ liệu HDFS | `batch/replay.py` | Đẩy lát cắt HDFS ngược về Kafka (`--shift-to-now`, `--multiplier`) |
-| Phân tích Batch & Tuning | `batch/jobs.py`, `batch/run.py` | Tính volume theo giờ, chấm P/R lịch sử, tối ưu ngưỡng bằng F1 |
-| Elasticsearch & Dashboard | `serving/es.py`, `serving/dashboard.py`, `serving/static/` | 5 index ES + Web UI tối giản (0 lỗi `impeccable`) + Grafana |
-| Hạ tầng & Kiểm thử | `docker-compose*.yml`, `deploy/k8s/`, `scripts/benchmark_phase7.py`, `scripts/chaos_test.py` | Docker dev/HA, Kubernetes K3s/Operators, đo mở rộng & chịu lỗi |
+| `ingestion/schema.py` | 40 | `@dataclass(frozen=True) Event` 10 trường, validate chặt, `to_json()` / `from_json()` |
+| `ingestion/sources/ws.py` | 45 | WebSocket client tự reconnect (backoff 1→30s), xoay mirror, nạp SSL cert macOS |
+| `ingestion/sources/binance.py` | 44 | Parse luồng `@trade` 20 cặp USDT (`amount = p * q`, `m → trade_sell`) |
+| `ingestion/sources/blockchain.py` | 37 | Parse `utx` Bitcoin, fan-out mỗi output có `addr` thành 1 `Event`, đổi satoshi→BTC |
+| `ingestion/sources/injector.py` | 214 | 4 kịch bản gian lận + bộ lập lịch Weighted Deficit/Credit Round-Robin |
+| `ingestion/sources/paysim.py` | 41 | Nguồn dự phòng đọc PaySim CSV theo tốc độ `--rate` chống trôi thời gian |
+| `ingestion/producer.py` | 67 | `partition_key()`, `ensure_topic()` (race-safe), `EventProducer` (`enable_idempotence=True`) |
+| `ingestion/__main__.py` | 48 | Entrypoint CLI `python -m ingestion --source ...` |
+| `streaming/schema.py` | 105 | `EVENT_SCHEMA`, `read_kafka()`, `decode()`, `with_event_time()`, `partition_columns()`, `enrich()` |
+| `streaming/rules.py` | 228 | 4 luật dùng chung (`amount_alerts`, `window_alerts`, `relay_alerts`, `all_alerts`) + `RuleConfig` |
+| `streaming/metrics.py` | 85 | `LiveScore` (thread-safe Lock, alert-level Precision, incident-level Recall, F1, TPS) |
+| `streaming/job.py` | 190 | `ThresholdCache` (5m TTL), `AlertSink` (`upsert_only`), `traffic_batch`, 4 streaming queries |
+| `batch/hdfs_sink.py` | 54 | Kafka → HDFS Parquet (`partitionBy("date", "hour")`, giữ `kafka_partition/offset/time`) |
+| `batch/jobs.py` | 186 | `load_events` (partition pruning), `hourly_volume`, `fit_thresholds` (F1), `evaluate` |
+| `batch/run.py` | 95 | Vòng lặp định kỳ mỗi giờ, xuất `batch_view` + `thresholds` lên ES + append lịch sử ngưỡng HDFS |
+| `batch/replay.py` | 81 | Đọc lát cắt HDFS → đẩy lại Kafka với `--shift-to-now` và `--multiplier N` |
+| `serving/es.py` | 188 | Client ES thuần `urllib`, explicit mappings cho 5 index, Bulk NDJSON + `upsert_only` + retry |
+| `serving/dashboard.py` | 327 | `ThreadingHTTPServer`, 5 ES queries/aggregations, fallback `snapshot.json` minh bạch |
+| `serving/static/{index.html,styles.css,app.js}` | ~730 | UI tối giản ít chữ, vẽ biểu đồ SVG trực tiếp, 0 lỗi `impeccable detect` |
+| `deploy/grafana/...` | — | Auto-provisioning datasource ES + dashboard `pigdata.json` |
+| `deploy/k8s/base/*.yaml` | 9 files | Kustomize đa node: Kafka 3b StatefulSet, HDFS 1NN+2DN, Spark 1M+2W+PDB, CronJob Batch |
+| `deploy/k8s/operators/*.yaml` | 3 files | CRD chuẩn sản xuất: Strimzi Kafka, Spark Operator, Elastic Cloud on K8s (ECK) |
+| `deploy/k8s/setup-k3s.sh` | — | Script cài cụm 3 node K3s + nạp image + `kubectl apply -k` |
+| `scripts/benchmark_phase7.py` | — | Thực nghiệm scale 1c→6c, load 1×→8×, crash-recovery checkpoint + sinh biểu đồ SVG/PNG |
+| `scripts/chaos_test.py` | — | Kill trực tiếp `spark-worker` hoặc `kafka-broker` trên Docker HA / K8s và đo thời gian hồi phục |
+| `scripts/check_layers.py` | — | Kiểm tra sức khỏe đồng bộ 3 tầng: Kafka offsets, HDFS files, 5 ES indices |
+| `tests/test_*.py` | 9 files | **62 unit & integration tests** chạy xanh 100% trong ~60 giây |
 
 ---
 
-## Phần 2. Truy vết vòng đời 1 sự kiện (End-to-End Trace)
+## Phần 2 · Truy vết 2 Gói tin Thật Xuyên suốt từ WebSocket tới Dashboard UI
 
-Hãy lấy một ví dụ thật — giả sử một chuỗi tấn công **`burst`** (hoặc một lệnh khớp **Binance `BTCUSDT`**) xuất hiện — và theo sát từng bước xử lý:
+Khi giảng viên hỏi *"Em hãy mô tả cụ thể một gói tin thật từ lúc mới lấy về cho tới khi hiện lên màn hình dashboard nó biến đổi những gì?"*, hãy bám theo đúng 2 chuỗi ví dụ dưới đây.
 
-### Chặng 1 · Thu thập & Chuẩn hóa (`ingestion/`)
+### 2.1. Ví dụ 1 — Một lệnh khớp Binance thật (`BTCUSDT`) đi vào HDFS & Speed Layer
 
-1. **Tầng WebSocket chịu lỗi (`ingestion/sources/ws.py`):**
-   - Hàm `messages(urls, subscribe)` mở kết nối bất đồng bộ (`websockets.connect`) với `ping_interval=20`, `open_timeout=10`.
-   - Nếu sàn ngắt kết nối hoặc mạng chập chờn: bắt ngoại lệ `(OSError, TimeoutError, WebSocketException)`, tăng `attempt += 1`, **xoay vòng URL dự phòng** (`urls[attempt % len(urls)]` — Binance có 2 mirror `stream.binance.com:9443` và `data-stream.binance.vision`), ngủ theo **exponential backoff** `1s → 2s → 4s → 8s → 16s → tối đa 30s`, và reset về `1s` ngay khi kết nối thành công.
-   - Trên macOS (Python cài từ python.org thường rỗng chứng chỉ gốc), `_ssl_context()` tự nạp `/etc/ssl/cert.pem`.
+**Bước 1 · Gói tin JSON thô nhận từ `wss://stream.binance.com:9443/stream?streams=btcusdt@trade/...`:**
+```json
+{
+  "stream": "btcusdt@trade",
+  "data": {
+    "e": "trade",
+    "E": 1763000100125,
+    "s": "BTCUSDT",
+    "t": 4182930142,
+    "p": "91250.50",
+    "q": "2.40000",
+    "T": 1763000100120,
+    "m": true
+  }
+}
+```
+*Giải thích các ký hiệu của Binance:* `e` = loại sự kiện (`trade`), `s` = mã cặp, `t` = trade ID duy nhất trên cặp đó, `p` = giá khớp, `q` = khối lượng BTC, `T` = thời điểm khớp lệnh (epoch ms), `m = true` nghĩa là **người mua là market maker** (đặt lệnh chờ sẵn trên sổ lệnh) → **người chủ động khớp lệnh là người bán** → `type = "trade_sell"`.
 
-2. **4 Parser thuần (Pure Functions — tách biệt hoàn toàn I/O và logic parse để dễ unit test):**
-   - **Binance (`binance.py:parse`):** Đăng ký 20 cặp USDT (`DEFAULT_SYMBOLS`) trên luồng `@trade`. Tính giá trị lệnh `amount = float(p) * float(q)` (đơn vị USDT). Vì luồng công khai ẩn ID người dùng, gán `sender = receiver = symbol` (ví dụ `BTCUSDT`), `price = float(p)`, `type = "trade_sell"` nếu `m == True` (buyer là maker → taker là người bán) ngược lại `"trade_buy"`.
-   - **Blockchain (`blockchain.py:parse`):** Gửi `{"op": "unconfirmed_sub"}` nhận giao dịch Bitcoin chưa xác nhận (`op == "utx"`). Lấy địa chỉ ví đầu vào đầu tiên làm `sender`. **Quan trọng (fan-out):** Một giao dịch UTXO có nhiều đầu ra (`tx["out"]`) → mỗi đầu ra có địa chỉ `addr` tạo thành **1 `Event` riêng** với `event_id = blockchain:<hash>:<n>`, đổi satoshi sang BTC (`value / 1e8`), `price = None`, `type = "transfer"`. Đầu ra không có địa chỉ (`OP_RETURN`) bị bỏ qua.
-   - **Fraud Injector (`injector.py`):**
-     - **Tại sao không random đều 4 mẫu?** Vì 1 vụ `burst` phát ~20 sự kiện, `smurfing` ~10 sự kiện, `rapid_relay` ~5 sự kiện, còn `large_amount` chỉ 1 sự kiện! Nếu chọn xác suất đều 25% cho mỗi vụ thì `burst` sẽ áp đảo >55% tổng số sự kiện gian lận.
-     - **Giải pháp (`PatternSpec.incident_weight`):** Đặt trọng số chọn vụ việc = `event_share / avg_events`, dùng bộ lập lịch cộng dồn tín chỉ (deficit/credit round-robin trong `injector.stream`) để **tỷ lệ số sự kiện** đạt chính xác mục tiêu: `burst 35%`, `large_amount 25%`, `smurfing 25%`, `rapid_relay 15%`.
-     - **4 kịch bản cụ thể:**
-       - `large_amount`: 50% chuyển 25–150 BTC giữa 2 ví ngẫu nhiên; 50% khớp lệnh 75,000–250,000 USDT trên 1 trong 20 cặp Binance.
-       - `burst`: 1 ví gửi 15–25 giao dịch (`0.05–0.8 BTC`) tới các ví khác nhau, giãn cách `50–300 ms` (tổng 1–6 giây).
-       - `smurfing`: 1 ví gửi 8–12 giao dịch tới các ví khác nhau **tại cùng 1 millisecond** với số tiền gần bằng nhau (`0.08–0.095 BTC`, hệ số biến thiên CV rất nhỏ ~0.05).
-       - `rapid_relay`: chuỗi 4–6 chặng `W0 → W1 → W2 → ... → Wn`, mỗi chặng cách nhau `200–800 ms`, số tiền chặng sau giữ lại `98.5%–99.5%` chặng trước (giả lập phí mạng).
-     - Mọi sự kiện tiêm đều gắn `is_injected = True`, `fraud_pattern = <tên mẫu>`, và `event_id = injector:<pattern>:<incident_id_hex>:<seq>`.
-   - **PaySim Replay (`paysim.py:replay`):** Nguồn CSV dự phòng khi mất mạng. Chuyển `step` (giờ) thành `start_ms + step * 3_600_000`, `isFraud == "1"` thành `is_injected = True`, kiểm soát tốc độ `--rate` bằng `time.monotonic()` tránh trôi thời gian.
+**Bước 2 · Sau `ingestion/sources/binance.py:parse()` → đối tượng `Event` (10 trường chuẩn):**
+```json
+{"event_id":"binance:BTCUSDT:4182930142","timestamp":1763000100120,"source":"binance","sender":"BTCUSDT","receiver":"BTCUSDT","amount":219001.2,"price":91250.5,"type":"trade_sell","is_injected":false,"fraud_pattern":null}
+```
+*(Chú ý `amount = 91250.50 × 2.4 = 219,001.2 USDT`; JSON nén không khoảng trắng nhờ `separators=(",", ":")`.)*
 
-3. **Kiểm tra hợp lệ (`ingestion/schema.py:Event`):**
-   - `@dataclass(frozen=True)` bất biến, `__post_init__` kiểm tra `source` thuộc 4 nguồn hợp lệ, `timestamp` phải là số nguyên millisecond (chặn cả `bool` vì trong Python `isinstance(True, int)` là `True`!), `event_id/sender/receiver` không được rỗng.
-   - `to_json()` chuyển thành bytes JSON không khoảng trắng (tiết kiệm băng thông Kafka).
+**Bước 3 · Đẩy lên Kafka (`ingestion/producer.py:EventProducer.send()`):**
+- `topic`: `"transactions"`
+- `key`: `b"binance:BTCUSDT:4182930142"` *(dùng `event_id` vì `source == "binance"`!)*
+- `partition`: `murmur2(key) % 3` → ví dụ rơi vào **Partition 1**, nhận **Offset 184,920**, broker đóng dấu `kafka_time`.
+
+**Bước 4 · Spark đọc Kafka & đi qua `streaming/schema.py:decode() + enrich()`:**
+Từ 1 dòng binary Kafka `(key, value, topic, partition, offset, timestamp)`, Spark tạo ra **15 cột**:
+- 10 cột gốc từ `EVENT_SCHEMA` (`event_id`, `timestamp`, `source`, `sender`, `receiver`, `amount`, `price`, `type`, `is_injected`, `fraud_pattern`).
+- `event_time`: `2025-11-13 02:15:00.120 UTC` *(từ `F.timestamp_millis(timestamp)`).*
+- `asset`: `"BTCUSDT"` *(vì `price` không null → lấy `sender`).*
+- `incident_key`: `null` *(vì `is_injected == false`).*
+- Riêng nhánh **`hdfs_sink`** giữ thêm 3 cột `kafka_partition=1`, `kafka_offset=184920`, `kafka_time` và tạo thêm 2 cột phân vùng `date="2025-11-13"`, `hour=2` (UTC).
+
+**Bước 5 · Ghi xuống HDFS Parquet (`batch/hdfs_sink.py`):**
+```text
+hdfs://namenode:8020/pigdata/events/
+└── date=2025-11-13/
+    └── hour=2/
+        └── part-00001-8f3c...c000.snappy.parquet
+```
+*(Cột `date` và `hour` nằm ngay trên tên thư mục, không bị lưu lặp trong nội dung file Parquet.)*
+
+**Bước 6 · Đi qua `amount_alerts()` trong Speed Layer:**
+- `amount_batch` lấy bảng ngưỡng từ `ThresholdCache` → `BTCUSDT` có ngưỡng F1-tuned (ví dụ `$12,654` hoặc mặc định `$50,000`).
+- Vì `219,001.2 > 12,654` → **bắt cảnh báo `amount`**, sinh `alert_id = sha1("amount|binance:BTCUSDT:4182930142")`.
+- Vì `is_injected = false` → `n_injected = 0` → `is_true_positive = false` (tính là **1 FP** trong `LiveScore` vì đây là lệnh cá voi thật chứ không phải gian lận tiêm).
 
 ---
 
-### Chặng 2 · Message Queue — Apache Kafka 4.3 KRaft (`ingestion/producer.py`)
+### 2.2. Ví dụ 2 — Một vụ tấn công `burst` (20 giao dịch) từ Fraud Injector tới màn hình Dashboard
 
-1. **Khởi tạo topic (`ensure_topic`):**
-   - Kiểm tra `await admin.list_topics()` trước; nếu chưa có `transactions` mới tạo với `KAFKA_PARTITIONS` (3 ở Dev, 6 ở HA/K8s) và `KAFKA_REPLICATION_FACTOR` (1 ở Dev, 2 ở HA/K8s). Nếu nhiều producer khởi động cùng lúc và gặp `TopicAlreadyExistsError` thì bỏ qua an toàn (race-condition safe).
-2. **Producer tin cậy (`EventProducer`):**
-   - Bật `enable_idempotence=True`: Kafka cấp Producer ID + Sequence Number cho mỗi partition, nên khi mạng lag và producer gửi lại (retry), broker tự khử trùng, không ghi 2 lần.
-   - `linger_ms=20`: gom tin trong 20ms thành 1 batch gửi đi giảm số lần gọi mạng.
-3. **Định tuyến Partition Key (`partition_key` — RẤT HAY BỊ HỎI!):**
-   ```python
-   def partition_key(event: Event) -> bytes:
-       return (event.event_id if event.source == "binance" else event.sender).encode()
+**Bước 1 · `ingestion/sources/injector.py:burst()` sinh 20 `Event` cho cùng 1 ví gửi:**
+- Ví gửi: `bc1q9sxd...h3a5k`
+- 20 ví nhận khác nhau, giãn cách thời gian ngẫu nhiên `50–300 ms` (tổng thời lượng ~3.5 giây), số tiền mỗi lệnh `0.05–0.8 BTC`.
+- `event_id`: `"injector:burst:a1b2c3d4e5f6:0"` đến `"injector:burst:a1b2c3d4e5f6:19"`.
+- `is_injected = true`, `fraud_pattern = "burst"`.
+
+**Bước 2 · Kafka routing (`partition_key`):**
+- Vì `source == "injector"` (không phải `binance`) → `key = b"bc1q9sxd...h3a5k"` (dùng `sender`).
+- Cả 20 bản ghi có **cùng 1 key** → Kafka đẩy **toàn bộ 20 sự kiện vào cùng 1 Partition**, bảo toàn tuyệt đối thứ tự thời gian!
+
+**Bước 3 · Spark `enrich()`:**
+- `asset = "BTC"` *(vì `price` là `null` và `source != "paysim"`).*
+- `incident_key = "injector:burst:a1b2c3d4e5f6"` *(cắt bỏ `:0..:19` bằng regex → gom 20 giao dịch về đúng **1 vụ việc** để tính Recall!).*
+
+**Bước 4 · Spark `window_alerts()` (`outputMode="update"`, watermark `2 minutes`):**
+- Cửa sổ trượt `5 minutes`, bước trượt `1 minute` → chuỗi sự kiện dài 3.5 giây nằm trong **5 cửa sổ chồng lấn** (`[02:01,02:06)`, `[02:02,02:07)`, `[02:03,02:08)`, `[02:04,02:09)`, `[02:05,02:10)`).
+- Tại micro-batch đầu tiên khi đủ `n_events = 18 >= 15` và `n_times = 18 >= 5` → thỏa `is_burst == True`!
+- Cả 5 cửa sổ đều tính ra cùng `first_event_ms = 1763000150000` → cùng một khóa băm:
+  `alert_id = sha1("burst|bc1q9sxd...h3a5k|1763000150000") = "7d4a9e..."`
+- Kết quả có `n_injected = 18`, `n_events = 18` → `is_true_positive = true` (`18 > 0` và `36 >= 18`).
+
+**Bước 5 · `AlertSink.write()` đẩy 2 dòng NDJSON lên Elasticsearch `/_bulk`:**
+```json
+{"update":{"_index":"alerts","_id":"7d4a9e..."}}
+{"doc":{"alert_id":"7d4a9e...","rule":"burst","entity":"bc1q9sxd...h3a5k","sources":["injector"],"n_events":20,"n_injected":20,"amount_total":8.42,"max_amount":0.74,"threshold":null,"is_true_positive":true,"incident_keys":["injector:burst:a1b2c3d4e5f6"],"fraud_patterns":["burst"]},"upsert":{"alert_id":"7d4a9e...","rule":"burst","entity":"bc1q9sxd...h3a5k","detected_at":1763000157100,"latency_ms":7100,"n_events":20,"n_injected":20,"amount_total":8.42,"is_true_positive":true}}
+```
+*Nhìn kỹ cơ chế kỳ diệu ở đây:*
+- Lần ghi đầu tiên (lúc mới nhận 18/20 giao dịch): ES chưa có `_id = "7d4a9e..."` → thực thi khối `"upsert"`, lưu `detected_at = 1763000157100` và `latency_ms = 7100` (7.1 giây).
+- 10 giây sau, nhận nốt 2 giao dịch còn lại (20/20) hoặc cửa sổ trượt tiếp theo phát ra cùng `alert_id`: ES thấy `_id` đã tồn tại → chỉ thực thi khối `"doc"` (cập nhật `n_events = 20`, `amount_total = 8.42`), **tuyệt đối giữ nguyên `detected_at` và `latency_ms = 7.1s` của lần phát hiện đầu tiên!**
+
+**Bước 6 · `LiveScore` + `traffic_batch` ghi vào ES `metrics` & `realtime_view`:**
+- `LiveScore.observe_alerts()` thêm `"7d4a9e..."` vào `_alert_label` (TP + 1) và thêm `"injector:burst:a1b2c3d4e5f6"` vào `_detected`.
+- `traffic_batch()` tổng hợp theo `source` → ghi ES `realtime_view`, gọi `score.observe_traffic()` thêm `"injector:burst:a1b2c3d4e5f6"` vào `_incidents` → ghi snapshot `Precision / Recall / F1 / TPS` vào ES `metrics`.
+
+**Bước 7 · Dashboard UI (`serving/dashboard.py` → `serving/static/app.js`):**
+- Trình duyệt gọi `GET /api/overview?window=1h&rule=all` mỗi 10s (hoặc khi bấm Refresh/Filter).
+- Backend chạy 5 query ES (`metrics`, `alerts` + 3 aggs, `batch_view`, `realtime_view`, `thresholds`), trả về 1 JSON gọn.
+- Frontend cập nhật:
+  - 4 thẻ KPI: `Throughput`, `Alerts (TP · FP)`, `Precision (Recall)`, `F1 score (p50 latency)`.
+  - Biểu đồ SVG `Throughput` / `Live accuracy` (Precision nét liền + Recall nét đứt).
+  - Bảng `Top addresses` (ví `bc1q9sxd...h3a5k` nổi lên đầu với thanh ngang tỷ lệ).
+  - Bảng `Latest alerts` (hiện hàng `02:05:58 | burst | bc1q9sxd...h3a5k | 8.42 BTC | 7.1s | TP`).
+  - Cột `Rules` (Precision & p50 theo từng luật) và `Thresholds` (ngưỡng Batch F1 đang áp dụng).
+
+---
+
+## Phần 3 · Giải phẫu Chi tiết Từng Tầng & Từng File Mã nguồn
+
+### 3.1. Tầng Ingestion & Fraud Injector (`ingestion/`)
+
+#### A. Hợp đồng dữ liệu bất biến (`ingestion/schema.py`, dòng 1–40)
+- `SOURCES = ("binance", "blockchain", "paysim", "injector")` (dòng 7).
+- `@dataclass(frozen=True) class Event` (dòng 10–21):
+  - **Tại sao `frozen=True`?** Bảo đảm đối tượng sự kiện là **immutable (bất biến)** ngay sau khi parse — không một tầng trung gian nào vô tình sửa `amount` hay `timestamp` trước khi gửi Kafka.
+  - **Chi tiết phòng thủ trong `__post_init__` (dòng 23–29):**
+    - `if not isinstance(self.timestamp, int) or isinstance(self.timestamp, bool)`: Trong Python, `bool` là lớp con của `int` nên `isinstance(True, int) == True`! Nếu không chặn thêm `isinstance(..., bool)`, giá trị `timestamp=True` sẽ lọt qua và biến thành mốc `1970-01-01 00:00:00.001`!
+    - Chặn chuỗi rỗng cho `event_id`, `sender`, `receiver`.
+  - **`to_json()` (dòng 31–32):** `separators=(",", ":")` bỏ hết khoảng trắng thừa sau dấu phẩy và hai chấm, giảm ~12–15% kích thước payload truyền qua Kafka và lưu xuống HDFS.
+  - **`from_json()` (dòng 35–40):** kiểm tra `set(obj) != expected` (symmetric difference `^`) — phát hiện ngay cả trường bị thiếu lẫn trường thừa rác (schema drift).
+
+#### B. WebSocket chịu lỗi (`ingestion/sources/ws.py`, dòng 1–45)
+- `_ssl_context()` (dòng 18–22): Trên macOS, bản Python cài từ `python.org` thường không có bundle chứng chỉ gốc (`ctx.get_ca_certs()` rỗng → lỗi `CERTIFICATE_VERIFY_FAILED`). Hàm tự kiểm tra và nạp `/etc/ssl/cert.pem` của hệ điều hành.
+- `messages(urls, subscribe)` (dòng 25–45):
+  - Kết nối với `open_timeout=10`, `ping_interval=20` (tự gửi ping giữ kết nối sống, phát hiện kết nối "chết lặng" half-open TCP), `max_size=2**22` (4 MB — đủ chứa cả giao dịch Bitcoin siêu lớn nhiều trăm output).
+  - Xoay vòng danh sách mirror theo `urls[attempt % len(urls)]`.
+  - Bắt đúng bộ ngoại lệ mạng `(OSError, asyncio.TimeoutError, websockets.WebSocketException)` — không nuốt lỗi lập trình (`KeyError`, `TypeError`).
+  - **Exponential backoff:** `1s → 2s → 4s → 8s → 16s → max 30s` (`MAX_BACKOFF = 30.0`), tránh tấn công DDoS ngược lên sàn khi mạng sập; ngay khi kết nối thành công lại thì reset `backoff = 1.0`.
+
+#### C. 4 Bộ thu thập & Parser thuần (`binance.py`, `blockchain.py`, `injector.py`, `paysim.py`)
+> **Thiết kế Pure Function (Tách Parse khỏi I/O):** Mỗi nguồn đều có hàm `parse(raw) -> list[Event]` thuần túy không chạm mạng/ổ đĩa, và hàm `stream()` bất đồng bộ gọi `ws.messages()`. Nhờ vậy toàn bộ parser được unit test bằng fixture thật (`tests/test_parsers.py`) trong vài mili-giây không cần Internet.
+
+1. **`binance.py` (dòng 1–44):**
+   - 20 cặp thanh khoản cao (`btcusdt`, `ethusdt`, `bnbusdt`, `solusdt`, `xrpusdt`, `dogeusdt`, `adausdt`, `trxusdt`, `avaxusdt`, `linkusdt`, `ltcusdt`, `suiusdt`, `nearusdt`, `uniusdt`, `aaveusdt`, `zecusdt`, `pepeusdt`, `wldusdt`, `enausdt`, `taousdt`).
+   - 2 mirror dự phòng: `wss://stream.binance.com:9443` và `wss://data-stream.binance.vision` (nếu một cụm bị chặn IP hoặc bảo trì, `ws.py` tự xoay sang cụm còn lại).
+   - Quy đổi giá trị giao dịch về **USDT notional**: `amount = float(p) * float(q)` để so sánh cùng đơn vị giữa các đồng có giá $0.0000095 (`PEPE`) và $91,000 (`BTC`).
+   - `sender = receiver = symbol` vì luồng công khai không tiết lộ danh tính người mua/bán.
+
+2. **`blockchain.py` (dòng 1–37):**
+   - Đăng ký `{"op": "unconfirmed_sub"}` tới `wss://ws.blockchain.info/inv`.
+   - **Cơ chế UTXO của Bitcoin:** Khác với tài khoản ngân hàng (1 người gửi → 1 người nhận), mỗi giao dịch Bitcoin tiêu nhiều đầu vào (`inputs`) và sinh ra nhiều đầu ra (`out`: trả cho người nhận + trả tiền thừa về chính ví gửi + có thể có `OP_RETURN` chứa metadata không có địa chỉ).
+   - Hàm `parse` lấy địa chỉ đầu tiên khác null trong `tx["inputs"]` làm `sender` (bỏ qua giao dịch coinbase đào block vì không có `prev_out.addr`).
+   - **Fan-out:** Mỗi đầu ra có `out.get("addr")` tạo **1 `Event` riêng** với `event_id = f"blockchain:{tx['hash']}:{out['n']}"`, `timestamp = int(tx["time"]) * 1000` (vì Blockchain.info trả về giây, phải nhân 1000 thành ms!), `amount = out["value"] / 1e8` (1 BTC = $10^8$ satoshi).
+
+3. **`injector.py` (dòng 1–214) — Bộ tiêm gian lận & Toán học Lập lịch Tín chỉ:**
+   - **Vấn đề cốt lõi:** 4 kịch bản gian lận có **số sự kiện trung bình mỗi vụ việc (`avg_events`) rất chênh lệch**:
+     - `large_amount`: `1` sự kiện / vụ (mục tiêu `25%` tổng sự kiện gian lận)
+     - `burst`: `20` sự kiện / vụ (15–25 giao dịch, mục tiêu `35%`)
+     - `smurfing`: `10` sự kiện / vụ (8–12 giao dịch, mục tiêu `25%`)
+     - `rapid_relay`: `5` sự kiện / vụ (4–6 chặng, mục tiêu `15%`)
+   - **Nếu chọn ngẫu nhiên đều 25% cho mỗi kịch bản:** Tỷ lệ sự kiện sẽ bị méo nghiêm trọng (`burst` chiếm $20 / (1+20+10+5) = 55.6\%$, còn `large_amount` chỉ có $1 / 36 = 2.8\%$!).
+   - **Giải pháp toán học (`PatternSpec.incident_weight = event_share / avg_events`, dòng 47–48):**
+     - Trọng số thô:
+       - $w_{\text{large}} = 0.25 / 1 = 0.2500$
+       - $w_{\text{burst}} = 0.35 / 20 = 0.0175$
+       - $w_{\text{smurf}} = 0.25 / 10 = 0.0250$
+       - $w_{\text{relay}} = 0.15 / 5 = 0.0300$
+       - Tổng $W = 0.3225$
+     - Xác suất chọn mỗi vụ việc sau chuẩn hóa: `large_amount = 77.52%`, `rapid_relay = 9.30%`, `smurfing = 7.75%`, `burst = 5.43%`.
+     - Kiểm tra ngược tỷ trọng sự kiện kỳ vọng:
+       - `burst`: $0.0543 \times 20 / 3.1008 = 35.0\%$ — **chính xác tuyệt đối!**
+   - **Tại sao dùng Deficit/Credit Round-Robin (dòng 206–211) thay vì `rng.choices()`?**
+     - Với random độc lập (`rng.choices`), trong cửa sổ demo ngắn 2–5 phút có thể xui xẻo không sinh ra vụ `burst` nào (vì xác suất mỗi lần rút chỉ 5.4%).
+     - Thuật toán cộng dồn tín chỉ (`credits[name] += weights[name]`, chọn kịch bản có `credits` lớn nhất rồi trừ `1.0`) bảo đảm các mẫu xuất hiện **đều đặn, phương sai cực thấp** ngay cả trong vài chục giây demo!
+   - **Điều tốc (`dòng 214`):** `await asyncio.sleep(len(events) / rate)` — nếu 1 vụ `burst` vừa phát 20 sự kiện ở `--rate 4`, injector ngủ `20 / 4 = 5.0` giây, giữ đúng tốc độ trung bình `4 ev/s` (~2% khi Binance + Blockchain ~200 ev/s).
+   - **Sinh ví giống thật (`_wallet`, dòng 55–56):** Chuẩn Bech32 Bitcoin (`bc1q` + 38 ký tự từ bảng `BECH32_CHARS`), cùng `_incident_id` 48-bit hex (`012x`) tránh đụng độ giữa các vụ.
+
+4. **`paysim.py` (dòng 1–41):**
+   - Đọc file CSV PaySim (`data/paysim_sample.csv`), đổi `step` (số giờ kể từ đầu mô phỏng) thành `start_ms + step * 3_600_000`, gán `is_injected = (row["isFraud"] == "1")`, `fraud_pattern = "paysim_fraud"`.
+   - Điều tốc bằng **`next_at += 1.0 / rate`** dùng **`time.monotonic()`** (không dùng `time.sleep(interval)` đơn giản vì thời gian CPU parse/send sẽ cộng dồn gây trôi tốc độ, và `monotonic` không bị nhảy khi đồng hồ hệ thống đồng bộ NTP!).
+
+#### D. Kafka Producer (`ingestion/producer.py`, dòng 1–67 & `ingestion/__main__.py`, dòng 1–48)
+- `ensure_topic()` (dòng 24–44): Gọi `admin.list_topics()` trước; nếu chưa có topic `transactions`, tạo với `KAFKA_PARTITIONS` (mặc định `3`, HA/K8s là `6`) và `KAFKA_REPLICATION_FACTOR` (mặc định `1`, HA/K8s là `2`). Bắt `TopicAlreadyExistsError.errno` để 3 container producer khởi động đồng thời không làm chết nhau (idempotent topic bootstrap).
+- `EventProducer` (dòng 47–67):
+  - `enable_idempotence=True`: Tự động buộc `acks="all"` và gắn cặp `(ProducerId, SequenceNumber)` theo từng partition — khi mạng chập chờn gây retry, broker tự loại bỏ bản ghi trùng.
+  - `linger_ms=20`: Gom các bản ghi trong 20 ms thành một batch mạng duy nhất, giảm mạnh số gói TCP gửi tới Kafka mà chỉ tăng độ trễ tối đa 20 ms.
+  - `partition_key(event)` (dòng 20–21):
+    ```python
+    return (event.event_id if event.source == "binance" else event.sender).encode()
+    ```
+    *Kết quả đo thực tế trên 3 partition:* `P0 = 34.1%`, `P1 = 32.5%`, `P2 = 33.4%` (cân bằng gần tuyệt đối!).
+
+---
+
+### 3.2. Tầng Message Queue — Apache Kafka 4.3 KRaft & Định lý CAP
+
+> **Lý thuyết Big Data giảng viên rất hay xoáy vào tầng này:**
+
+1. **Cấu trúc lưu trữ của Kafka:**
+   - Topic `transactions` chia thành **3 (Dev) hoặc 6 (HA/K8s) Partition**.
+   - Mỗi Partition là một **append-only immutable commit log** (chỉ ghi nối đuôi, đọc tuần tự trên đĩa — tận dụng OS Page Cache & Zero-Copy `sendfile()` nên cực nhanh).
+   - Mỗi bản ghi trong 1 partition có một số thứ tự tăng dần duy nhất gọi là **Offset** (`0, 1, 2, ...`). Kafka **chỉ đảm bảo thứ tự trong cùng 1 partition**, không đảm bảo thứ tự toàn cục giữa các partition — đó là lý do bắt buộc băm theo `sender` cho các nguồn ví (`blockchain`, `injector`, `paysim`)!
+2. **Tại sao `hdfs-sink` và `speed-layer` cùng đọc 1 topic mà không "giành" mất tin của nhau?**
+   - Trong Kafka, mỗi nhóm tiêu thụ độc lập theo dõi con trỏ offset riêng của mình (với Spark Structured Streaming, Spark tự quản lý và lưu offset vào **HDFS Checkpoint** riêng cho từng query: `/pigdata/checkpoints/hdfs_sink` và `/pigdata/checkpoints/speed/{amount,window,relay,traffic}`).
+   - Do đó cả 2 tầng (và thậm chí 4 query bên trong Speed Layer) cùng nhận **100% bản sao đầy đủ của luồng `transactions`**, đọc ở tốc độ độc lập (`hdfs-sink` mỗi 30s, `speed-layer` mỗi 10s).
+3. **KRaft (Kafka Raft) — Vì sao không có ZooKeeper?**
+   - Từ Apache Kafka 4.0+, ZooKeeper bị gỡ bỏ hoàn toàn.
+   - Các broker kiêm vai trò controller (`KAFKA_PROCESS_ROLES: broker,controller`) đồng thuận metadata cụm trực tiếp qua thuật toán **Raft** trên cổng `9093` (`KAFKA_CONTROLLER_QUORUM_VOTERS`).
+   - Để Raft chịu được `f` node chết mà vẫn đạt đa số (Quorum), cần tối thiểu **`2f + 1` controller**: cụm **3 broker** chịu chết **1 broker** (còn 2/3 > 50%). Nếu chết 2/3 broker thì mất quorum, cụm dừng bầu leader để tránh split-brain!
+4. **Điểm phân tích cực sâu (Định lý CAP) — `RF=2, min.insync.replicas=2` vs `RF=3, min.insync.replicas=2`:**
+   - Trong `docker-compose.ha.yml` và `deploy/k8s/base/kafka.yaml`, hệ thống đặt `KAFKA_DEFAULT_REPLICATION_FACTOR=2` và `KAFKA_MIN_INSYNC_REPLICAS=2`, đồng thời producer bật `enable_idempotence=True` (tức `acks=all`).
+   - **Chuyện gì xảy ra khi 1 broker chết?**
+     - Với các partition mà bản sao nằm trên 2 broker còn sống: vẫn đủ `ISR=2 >= 2` → đọc/ghi bình thường, 0 gián đoạn.
+     - Với các partition có 1 bản sao nằm trên broker vừa chết: chỉ còn `ISR=1 < min.insync.replicas=2` → **bên đọc (Consumer/Spark) vẫn đọc bình thường từ bản sao sống (0 mất dữ liệu đã commit!)**, còn **bên ghi (Producer)** sẽ tạm nhận lỗi `NotEnoughReplicasException` và retry cho tới khi broker quay lại. Đây là lựa chọn **ưu tiên Tính nhất quán / Chống mất dữ liệu (CP trong CAP)**.
+     - **Nếu giảng viên hỏi "Làm sao vừa không mất dữ liệu vừa KHÔNG gián đoạn ghi khi 1 broker chết?"** → Trả lời ngay: *"Trên cụm 3 broker chỉ cần đổi biến môi trường `KAFKA_REPLICATION_FACTOR=3` (giữ nguyên `min.insync.replicas=2`). Khi đó mất 1 broker vẫn còn 2 bản sao in-sync (`ISR = 2 >= 2`), vừa ghi liên tục không gián đoạn, vừa đảm bảo không bao giờ mất bản tin đã ACK!"*
+5. **Tại sao trong `docker-compose.yml` có tới 3 Listener (`INTERNAL`, `EXTERNAL`, `CONTROLLER`)?**
+   - `CONTROLLER://:9093`: Giao tiếp nội bộ Raft giữa các broker/controller.
+   - `INTERNAL://kafka:29092`: Cho các container chạy cùng Docker network (`ingest-*`, `hdfs-sink`, `speed-layer`, `kafka-ui`) gọi nhau bằng tên DNS `kafka`.
+   - `EXTERNAL://localhost:19092`: Cho script chạy trên máy host (Mac/Windows, ví dụ `scripts/demo_inspect.py`) kết nối vào. Nếu không tách `ADVERTISED_LISTENERS`, Kafka sẽ trả về địa chỉ `kafka:29092` cho máy host khiến máy host báo lỗi không phân giải được tên miền `kafka`!
+
+---
+
+### 3.3. Tầng Speed Layer — Spark Structured Streaming, Watermark & 4 Luật (`streaming/`)
+
+#### A. Giải mã & Làm giàu (`streaming/schema.py`, dòng 1–105)
+- `read_kafka()` (dòng 35–51):
+  - `.option("failOnDataLoss", "false")`: Nếu Kafka tự xóa segment cũ theo chính sách retention (mặc định 7 ngày) trong lúc job tắt lâu ngày, Spark ghi cảnh báo và nhảy tới offset mới nhất thay vì crash vĩnh viễn.
+  - `.option("maxOffsetsPerTrigger", ...)`: **`50,000`** ở `speed-layer` và **`200,000`** ở `hdfs-sink`. Đây là **van điều áp (rate limiter)** cực kỳ quan trọng: nếu job tắt 2 tiếng rồi bật lại (Kafka tồn 1 triệu tin), Spark sẽ tiêu hóa từng nhịp 50k tin thay vì nuốt gọn 1 triệu tin trong 1 batch gây **OutOfMemory (OOM)**!
+- `decode()` (dòng 54–66):
+  - `F.from_json(F.col("value").cast("string"), EVENT_SCHEMA)`: Bản ghi hỏng JSON sẽ trả về `null` thay vì làm sập toàn bộ job, rồi bị lọc sạch bằng `.where(F.col("event_id").isNotNull() & F.col("timestamp").isNotNull())`.
+  - `with_event_time()`: Dùng **`F.timestamp_millis(F.col("timestamp"))`** thay vì chia 1000 rồi `.cast("timestamp")` — đây là hàm chuẩn tránh lỗi tràn số/ép kiểu trong **Spark 4.x ANSI mode**.
+- `enrich()` (dòng 80–105):
+  - **`asset`**: `price IS NOT NULL` → `sender` (cặp USDT, ví dụ `ETHUSDT`); `source == "paysim"` → `"PAYSIM"`; còn lại → `"BTC"`.
+  - **`incident_key`**: Chỉ khác `null` khi `is_injected == true`. Với `injector`, cắt tiền tố `injector:<pattern>:<incident_id>` bằng `F.regexp_extract(..., r"^(injector:[^:]+:[^:]+)", 1)` để gom 20 sự kiện của 1 vụ `burst` thành 1 khóa vụ việc duy nhất.
+
+#### B. Giải phẫu Line-by-Line 4 Luật Phát hiện (`streaming/rules.py`, dòng 1–228)
+
+Tất cả 4 luật đều xuất chung **17 cột chuẩn (`ALERT_COLUMNS`, dòng 30–48)** và đi qua `_finalize()` (dòng 69–74):
+- `alert_id = sha1(concat_ws("|", rule, *key))` → định danh tất định (deterministic), dùng làm `_id` khi upsert vào Elasticsearch.
+- `is_true_positive = (n_injected > 0) & (n_injected * 2 >= n_events)` → cảnh báo là đúng khi **tối thiểu 50% sự kiện bên trong là gian lận tiêm**. *(Tại sao không cần 100%? Vì trong 1 cửa sổ 5 phút, nếu một ví gian lận vô tình lẫn 1 giao dịch bình thường với 19 giao dịch `burst`, 19/20 = 95% vẫn rõ ràng là cảnh báo đúng!)*
+
+1. **Luật 1 — `amount_alerts` (dòng 84–112):**
+   - **Cơ chế:** `events.join(F.broadcast(thresholds), "asset", "left")` → `coalesce(threshold, fallback)` → `where(amount > threshold)`.
+   - **Tối ưu hiệu năng Spark:** Bảng `thresholds` chỉ có ~22 dòng (~2 KB) → bọc `F.broadcast()` ép Spark chạy **BroadcastHashJoin** (gửi bản sao bảng ngưỡng tới RAM từng executor), **hoàn toàn KHÔNG xảy ra Shuffle mạng**!
+   - **Fallback an toàn:** Nếu xuất hiện 1 cặp giao dịch mới chưa có trong bảng ngưỡng ES (hoặc Batch Layer chưa chạy lần đầu), `DEFAULT_THRESHOLDS` cấp sẵn `BTC = 20.0`, `PAYSIM = 1_000_000.0`, và mọi trade có `price != null` dùng `DEFAULT_TRADE_THRESHOLD = 50_000.0 USDT`.
+   - **Khóa cảnh báo:** `sha1("amount|" + event_id)`.
+
+2. **Luật 2 & 3 — `window_alerts` (`burst` + `smurfing`, dòng 115–170):**
+   - **Lọc đầu vào:** Chỉ áp dụng cho `type == "transfer"` (loại lệnh sàn Binance vì Binance không có ví người dùng, `sender == "BTCUSDT"` nên 1 phút có hàng nghìn lệnh là chuyện bình thường!).
+   - **Nhóm cửa sổ:** `groupBy(F.window("event_time", "5 minutes", "1 minute"), F.col("sender"))`.
+   - **Giải thích từng hàm tổng hợp PySpark (rất hay bị hỏi!):**
+     - `F.count(F.lit(1))` → `n_events`: tổng số giao dịch gửi đi trong 5 phút.
+     - `F.approx_count_distinct("receiver")` → `n_receivers` và `F.approx_count_distinct("timestamp")` → `n_times`: **Tại sao dùng `approx_count_distinct` mà không phải `countDistinct`?** Trong Spark Structured Streaming, exact `countDistinct` không được hỗ trợ trên streaming aggregation vì phải lưu toàn bộ tập giá trị vào State Store gây phình RAM không kiểm soát; `approx_count_distinct` dùng thuật toán **HyperLogLog++** tốn bộ nhớ hằng số O(1) (~vài KB) với sai số mặc định <5%!
+     - `F.stddev_pop("amount")` → `std_amount`: **Tại sao dùng `stddev_pop` (tổng thể, chia $N$) thay vì `stddev_samp` (mẫu, chia $N-1$)?** Vì khi 1 nhóm mới có 1 phần tử, `stddev_samp` trả về `null`/`NaN` còn `stddev_pop` trả về `0.0` gọn gàng.
+     - `F.slice(F.collect_list("event_id"), 1, 50)` → giới hạn tối đa 50 `event_id` trên mỗi cảnh báo, chặn phình tài liệu ES nếu một ví spam 10,000 lệnh.
+   - **Điều kiện toán học:**
+     - `burst`: `(n_events >= 15) & (n_times >= 5)` → điều kiện `n_times >= 5` cực kỳ tinh tế để **loại trừ các giao dịch rút tiền hàng loạt của sàn Bitcoin** (1 giao dịch UTXO có 30–100 output nhưng tất cả đều cùng 1 timestamp → `n_times == 1 < 5` → không báo nhầm!).
+     - `smurfing`: `(n_receivers >= 8) & (cv <= 0.10)` với `cv = when(avg_amount > 0, std_amount / avg_amount)` → chặn chia cho `0` khi gặp giao dịch "bụi" 0 BTC (`OP_RETURN`/dust). Dùng hệ số biến thiên **không thứ nguyên** `CV = σ / μ` nên đúng ở mọi đơn vị tiền tệ!
+   - **Vì sao dùng `F.explode(rules)` (dòng 145–149)?** Nếu 1 ví đồng thời thỏa cả `burst` và `smurfing`, mảng `rules = ["burst", "smurfing"]` bung ra 2 hàng cảnh báo riêng biệt cho 2 luật, không bị sót luật nào.
+   - **Chống trùng 5 cửa sổ trượt chồng lấn (dòng 168–169):** Khóa cảnh báo là `sha1(rule | sender | first_event_ms)` — **cố tình bỏ `window_start`**! Cả 5 cửa sổ `[00:00,00:05)`, `[00:01,00:06)`... chứa cùng 1 vụ tấn công đều có chung `first_event_ms` → tạo ra đúng **1 `alert_id` duy nhất**.
+
+3. **Luật 4 — `relay_alerts` (`rapid_relay`, dòng 177–219):**
+   - **Lọc tiền xử lý (dòng 182):** `where((type == "transfer") & (sender != receiver))` → loại bỏ ngay **~37% đầu ra Bitcoin là tiền thừa trả về chính ví gửi** (change output), nếu không `a_receiver == b_sender` sẽ tự khớp với chính ví gửi gây bão cảnh báo giả!
+   - **Tự nối luồng-với-luồng (Stream-Stream Self-Join, dòng 183–197):**
+     - Đặt 2 bí danh `a` (chặng trước: `W0 → W1`) và `b` (chặng sau: `W1 → W2`).
+     - Gắn watermark `2 minutes` cho **cả hai vế `a_event_time` và `b_event_time`**.
+     - 7 điều kiện nối:
+       1. `a_receiver == b_sender` (tiền vào ví trung gian rồi đi ra khỏi chính ví đó).
+       2. `a_event_id != b_event_id` (không tự ghép với chính nó).
+       3. `b_event_time >= a_event_time` (chặng sau xảy ra sau hoặc cùng lúc chặng trước).
+       4. `b_event_time <= a_event_time + INTERVAL 60 SECONDS` (ràng buộc khoảng thời gian — **điều kiện bắt buộc để Spark biết lúc nào được dọn State Store!**).
+       5. `b_amount <= a_amount` (không gửi đi nhiều hơn số vừa nhận).
+       6. `b_amount >= a_amount * 0.95` (giữ lại ít nhất 95% số tiền, cho phép hao hụt tối đa 5% phí mạng).
+       7. `b_receiver != a_sender` (chặn giao dịch qua-lại ping-pong giữa 2 ví).
+   - **Đầu ra:** Một chuỗi rửa tiền 5 chặng `W0→W1→W2→W3→W4→W5` sinh ra `5 - 1 = 4` cặp cảnh báo (`entity = b_sender`, chính là ví trung gian chuyển tiếp tiền), khóa `sha1("relay|" + a_event_id + "|" + b_event_id)`.
+
+#### C. Chấm điểm Trực tuyến (`streaming/metrics.py`, dòng 1–85)
+- **Thread-safety:** 4 streaming queries trong `streaming/job.py` chạy song song trên 4 thread khác nhau trong cùng Spark Driver → mọi thao tác đọc/ghi trong `LiveScore` đều bọc trong `with self._lock:` (`threading.Lock`).
+- **Tại sao Precision tính ở mức Cảnh báo (Alert-level), còn Recall tính ở mức Vụ việc (Incident-level)?**
+  - Giả sử trong 1 phút Injector tạo ra **1 vụ `burst`** (20 sự kiện) và **1 vụ `large_amount`** (1 sự kiện).
+  - Nếu tính Recall theo từng sự kiện: bắt được `burst` nhưng bỏ sót `large_amount` sẽ cho Recall $20/21 = 95.2\%$ — **gây ảo giác cao**, trong khi thực tế đã bỏ lọt tới **50% số vụ gian lận!**
+  - Do đó:
+    - **Precision (alert-level):** $\text{Precision} = \frac{\text{TP}}{\text{TP} + \text{FP}}$ — đo tỷ lệ cảnh báo bắn ra mà chuyên viên vận hành không bị làm phiền oan.
+    - **Recall (incident-level):** $\text{Recall} = \frac{|\text{incidents} \cap \text{detected}|}{|\text{incidents}|}$ — mỗi vụ việc gian lận (`incident_key`) có trọng số đúng bằng 1. Dùng phép giao 2 tập hợp (`_incidents & _detected`) nên kể cả khi query `window` báo cảnh báo **nhanh hơn** query `traffic` vài giây, Recall vẫn tuyệt đối chính xác và không bao giờ vượt quá 100%!
+    - **F1:** $F_1 = \frac{2 \cdot P \cdot R}{P + R}$.
+
+#### D. Điều phối Speed Layer (`streaming/job.py`, dòng 1–190) & Cơ chế Bên dưới của Spark Streaming
+
+1. **`ThresholdCache` (dòng 45–65):**
+   - Nạp bảng ngưỡng từ ES `thresholds` mỗi `300 giây` (5 phút) dựa trên `time.monotonic()`.
+   - Nếu Elasticsearch tạm bận hoặc đang restart → bắt `ElasticError`, ghi log warning và **giữ nguyên bộ ngưỡng cũ**, Speed Layer không bao giờ sập vì ES chập chờn!
+2. **`AlertSink` (dòng 67–89):**
+   - Chạy bên trong `foreachBatch`: `rows = alerts.collect()` gom cảnh báo của micro-batch về Driver (chỉ vài chục dòng cảnh báo/batch nên cực nhẹ!).
+   - Tính `latency_ms = now - doc["last_event_ms"]` (độ trễ đầu-cuối từ lúc sự kiện gian lận xảy ra tới lúc hệ thống phát hiện!).
+   - Deduplicate ngay trong cùng micro-batch bằng `docs[doc["alert_id"]] = doc` rồi gọi `es.bulk("alerts", ..., upsert_only=("detected_at", "latency_ms"))`.
+3. **`traffic_batch` (dòng 123–177):**
+   - Gọi `batch = batch.cache()` trong `try ... finally: batch.unpersist()` vì micro-batch này thực hiện **2 Spark actions** (`groupBy("source").agg(...)` và `select("incident_key").distinct()`). Nếu không `.cache()`, Spark sẽ đọc lại Kafka 2 lần cho cùng 1 micro-batch; nếu quên `.unpersist()`, bộ nhớ executor sẽ bị rò rỉ!
+   - Ghi đồng thời vào **`realtime_view`** (`doc_id = f"{batch_id}:{source}"`, idempotent) và **`metrics`** (snapshot `LiveScore`).
+4. **Vì sao phải tách thành 4 Streaming Queries (`dòng 179–184`)?**
+   - `window` cần **`outputMode("update")`** để phát cảnh báo ngay lập tức (nếu dùng `append`, Spark phải đợi đóng cửa sổ 5p + watermark 2p = **7 phút** mới bắn cảnh báo!).
+   - `relay` là **stream-stream inner join**, Spark **bắt buộc `outputMode("append")`** (không hỗ trợ `update` mode cho stream-stream join).
+   - `amount` cần nạp bảng ngưỡng động `thresholds.current()` mới nhất bên trong `foreachBatch` mà không cần khởi động lại query.
+   - `traffic` chạy tổng hợp nhẹ theo `source` và tính TPS độc lập.
+   - Mỗi query có thư mục checkpoint riêng: `/pigdata/checkpoints/speed/{amount,window,relay,traffic}`.
+5. **Tại sao đặt `--shuffle-partitions 4` (Dev) / `6` (HA/K8s) thay vì mặc định `200` của Spark?**
+   - Mặc định `spark.sql.shuffle.partitions = 200` thiết kế cho cụm hàng trăm core xử lý hàng terabyte!
+   - Khi chạy streaming trigger 10 giây trên 2–4 cores, `200` shuffle partitions tạo ra **200 task siêu nhỏ** và **200 state store shard trên HDFS** cho MỖI micro-batch → chi phí lập lịch task tốn hàng chục giây, kéo độ trễ lên gấp 5–10 lần! Giảm xuống `4` hoặc `6` (bằng ~1–2× tổng số core) giúp micro-batch chạy gọn dưới 1 giây.
+6. **Cơ chế Watermark 2 phút & State Store (tránh OOM khi chạy 24/7):**
+   ```text
+   Sự kiện mới nhất đã thấy:  max_event_time = 10:05:00
+   Ngưỡng Watermark (2 phút):  W = 10:05:00 - 00:02:00 = 10:03:00
+   ─────────────────────────────────────────────────────────────
+   • Cửa sổ [09:57, 10:02) có window_end = 10:02 < W → XÓA KHỎI STATE STORE (giải phóng RAM!)
+   • Cửa sổ [10:00, 10:05) có window_end = 10:05 >= W → GIỮ TRONG STATE STORE
+   • Sự kiện đến muộn mang event_time = 10:01:30 < W → BỊ BỎ QUA (Late Data)
+   • Sự kiện đến muộn mang event_time = 10:03:45 >= W → VẪN ĐƯỢC CẬP NHẬT BÌNH THƯỜNG
    ```
-   - **Tại sao tách làm 2 nhánh?**
-     - Kafka băm `murmur2(key) % num_partitions` để chọn partition.
-     - Với `binance`, trường `sender` là tên cặp giao dịch (chỉ có 20 chuỗi, riêng `BTCUSDT` và `ETHUSDT` đã chiếm ~57% lượng giao dịch). Dùng `event_id` (duy nhất mỗi lệnh) giúp rải đều tải **~33.3%** lên cả 3 partition (hoặc ~16.7% lên 6 partition), để mọi Spark executor làm việc đều nhau.
-     - Với `blockchain`, `injector`, `paysim`, các luật cửa sổ trượt (`burst`, `smurfing`) gom theo ví `sender` → băm theo `sender` bảo đảm **mọi sự kiện của cùng 1 ví vào đúng 1 partition theo đúng thứ tự thời gian**.
-4. **Tại sao dùng Kafka KRaft mà không có ZooKeeper?**
-   - Từ Apache Kafka 4.0+, ZooKeeper bị loại bỏ hoàn toàn. Chế độ **KRaft** dùng giao thức đồng thuận **Raft** tích hợp sẵn giữa các controller (`KAFKA_CONTROLLER_QUORUM_VOTERS`), giúp cụm ít thành phần hơn, bầu leader nhanh hơn khi 1 broker chết.
+   - Với `relay` (range join `60s` + watermark `2m`), Spark tự tính mốc xóa state cho cả 2 vế `a` và `b`: mọi bản ghi cũ hơn `W - 60s` chắc chắn không thể khớp thêm cặp nào nữa nên tự động bị dọn sạch khỏi RAM.
+7. **Cấu trúc thư mục Checkpoint của Spark (cơ sở của Zero Data Loss):**
+   - `offsets/0, 1, 2...`: Write-Ahead Log ghi chính xác dải `(partition -> startOffset..endOffset)` Spark **sắp** xử lý trước khi chạy batch.
+   - `commits/0, 1, 2...`: Ghi dấu batch đó đã xử lý và ghi sink thành công.
+   - `state/`: Snapshot phiên bản của State Store (cửa sổ trượt, bộ đệm self-join).
+   - **Khi crash giữa batch #42:** `offsets/42` đã có nhưng `commits/42` chưa có → khi khởi động lại, Spark đọc `offsets/42`, nạp lại `state/` từ batch #41, và **chạy lại chính xác batch #42**! Kết hợp với ES idempotent upsert theo `alert_id` → đạt **effectively-once (0 mất mát, 0 trùng lặp)**.
 
 ---
 
-### Chặng 3 · Giải mã & Làm giàu trong Spark (`streaming/schema.py`)
+### 3.4. Tầng Storage & Batch Layer — HDFS Parquet, F1-Tuning & Replay (`batch/`)
 
-Cả **HDFS Sink** và **Speed Layer** đều dùng chung hàm đọc và giải mã ở `streaming/schema.py`:
+#### A. Lưu trữ bất biến HDFS Parquet (`batch/hdfs_sink.py`, dòng 1–54)
+- Đọc Kafka từ `earliest`, `keep_kafka_meta=True` (giữ lại `kafka_partition`, `kafka_offset`, `kafka_time` để truy vết kiểm toán), gắn cột phân vùng `date` và `hour` theo **UTC từ `event_time`**, ghi định dạng **Parquet** (nén Snappy mặc định) vào `hdfs://namenode:8020/pigdata/events`.
+- Trigger **`30 seconds`**, `maxOffsetsPerTrigger=200,000`: **Tại sao trigger là 30s chứ không phải 1s?** Để tránh **bài toán Small Files của HDFS**! Mỗi file trên HDFS tốn ~150 byte metadata trên RAM NameNode; trigger 30s gom ~3,000–6,000 sự kiện vào mỗi file Parquet thay vì tạo hàng nghìn file li ti vài KB.
+- **3 kỹ thuật tối ưu đọc của HDFS + Parquet:**
+  1. **Partition Pruning (Cắt tỉa thư mục):** Nhờ `partitionBy("date", "hour")`, khi `load_events()` lọc `date >= utc_date(since) & date <= utc_date(until)`, Spark bỏ qua hoàn toàn các thư mục ngày ngoài phạm vi, không cần mở file!
+  2. **Column Pruning (Cắt tỉa cột):** Parquet lưu dữ liệu theo **cột (columnar)**. Khi `fit_thresholds()` chỉ cần 4 cột (`asset`, `amount`, `is_injected`, `fraud_pattern`), Spark bỏ qua không đọc 11 cột còn lại trên đĩa.
+  3. **Predicate Pushdown (Đẩy bộ lọc xuống Row Group):** Header/Footer của từng Row Group trong Parquet lưu sẵn `min/max` của từng cột (`timestamp`, `amount`). Nếu cả Row Group có `max(timestamp) < since_ms`, Spark bỏ qua luôn khối đó mà không cần giải nén!
+- **HDFS `deploy/hadoop.env`:**
+  - `dfs.replication=1` ở môi trường Dev (vì chỉ có 1 DataNode), nâng lên `2` trên Kubernetes (`deploy/k8s/base/configmap.yaml`, có 2 DataNodes).
+  - `dfs.permissions.enabled=false`: Cho phép user `spark` bên trong container Spark ghi thẳng vào HDFS mà không bị lỗi phân quyền POSIX giữa container Hadoop (`root`) và Spark (`spark`).
 
-1. `read_kafka()`: dùng connector `spark-sql-kafka-0-10_2.13:4.3.0`. Bật `failOnDataLoss="false"` (nếu Kafka xóa log cũ theo retention thì job không crash) và `maxOffsetsPerTrigger` (giới hạn số bản ghi tối đa mỗi micro-batch, tránh OOM khi bật lại sau thời gian nghỉ).
-2. `decode()`:
-   - Chuyển cột `value` (binary) thành string rồi `F.from_json(..., EVENT_SCHEMA)`.
-   - Loại bỏ mọi tin rác/lỗi JSON (`where(event_id.isNotNull() & timestamp.isNotNull())`).
-   - `with_event_time()`: dùng `F.timestamp_millis(F.col("timestamp"))` để chuyển epoch ms sang `TimestampType` an toàn dưới Spark 4 ANSI mode.
-3. `partition_columns()`: rút `date` (`yyyy-MM-dd`) và `hour` (`0..23`) theo múi giờ **UTC** từ **`event_time`** (thời điểm giao dịch xảy ra, không phải thời điểm máy chủ nhận được).
-4. `enrich()`: thêm 2 cột tính toán:
-   - **`asset`**: `price != null` → `sender` (ví dụ `BTCUSDT`); `source == "paysim"` → `"PAYSIM"`; còn lại → `"BTC"`. Dùng để ghép đúng ngưỡng tiền cho từng loại tài sản.
-   - **`incident_key`**: nếu `is_injected == True` và `source == "injector"`, trích tiền tố `injector:<pattern>:<incident_id>` bằng regex `^(injector:[^:]+:[^:]+)` (bỏ số thứ tự `:0, :1...` ở cuối); nếu PaySim fraud thì lấy chính `event_id`; dữ liệu sạch là `null`. **Chỉ dùng để tính Recall, tuyệt đối không xuất hiện trong `where`/`join` của bất kỳ luật nào.**
+#### B. Phân tích Lịch sử & Tối ưu Ngưỡng bằng F1 (`batch/jobs.py` & `batch/run.py`)
+Mỗi giờ (`--hours 24 --every 3600` ở Docker, hoặc `CronJob "0 * * * *"` với `--every 0` ở K8s), `run_once()` làm 5 việc theo đúng thứ tự:
+
+1. **`load_events(spark, path, since, run_at).cache()`:** Tải dữ liệu 24 giờ gần nhất từ HDFS Parquet, tự xử lý nhẹ nhàng nếu kho chưa có dữ liệu (`PATH_NOT_FOUND` → log warning, không crash).
+2. **`fit_thresholds(events)` — Giải thích cặn kẽ thuật toán F1-Tuning (dòng 55–101):**
+   - **Bước 1:** Chỉ lấy giao dịch hợp lệ `events.where(~F.col("is_injected"))` → nhóm theo `asset`, tính 5 phân vị ứng viên `(0.99, 0.995, 0.999, 0.9995, 0.9999)` bằng `F.percentile_approx("amount", list(quantiles), 10_000)` (độ chính xác `1/10,000 = 0.01%`). Loại bỏ các asset có `< 200` mẫu (`min_samples=200`) để tránh nhiễu thống kê.
+     - *Tại sao phải loại `is_injected` khi tính phân vị?* Vì nếu trộn các lệnh gian lận $250,000 vào, chính gian lận sẽ kéo phân vị `p99.9` lên cao bất thường, làm hệ thống tự "mù" trước gian lận!
+   - **Bước 2:** Dùng `F.posexplode("qs").alias("i", "threshold")` bung 1 hàng/asset thành 5 hàng ứng viên `(i=0..4, threshold)`.
+   - **Bước 3:** Broadcast-join 5 ứng viên này với **toàn bộ `events`** (gồm cả giao dịch sạch lẫn gian lận `large_amount`), tính:
+     - `tp`: `amount > threshold` VÀ `fraud_pattern == "large_amount"`
+     - `fp`: `amount > threshold` VÀ `~is_injected`
+     - `fn`: `amount <= threshold` VÀ `fraud_pattern == "large_amount"`
+   - **Bước 4 — Ví dụ minh họa thực tế trên `BTCUSDT` (105,867 mẫu):**
+     | Ứng viên (`i`) | Phân vị | Ngưỡng ($) | TP | FP | FN | Công thức $F_1 = \frac{2TP}{2TP+FP+FN}$ | Chọn? |
+     |---|---|---:|---:|---:|---:|---:|---|
+     | `i = 0` | `0.9900` | `$4,200` | 20 | 1,058 | 0 | `3.6%` | Loại (quá nhiều FP) |
+     | `i = 1` | `0.9950` | `$8,900` | 20 | 529 | 0 | `7.0%` | Loại (quá nhiều FP) |
+     | `i = 2` | `0.9990` | `$24,500` | 20 | 105 | 0 | `27.6%` | Loại |
+     | `i = 3` | `0.9995` | `$41,200` | 20 | 52 | 0 | `43.5%` | Loại |
+     | `i = 4` | `0.9999` | `$72,800` | 20 | 10 | 0 | **`80.0%`** | **ĐƯỢC CHỌN!** |
+   - **Quy tắc phá hòa (dòng 87–88):** So sánh tuple `(f1_score, r.i)`. Nếu hai ứng viên cho cùng F1 (hoặc asset chưa có vụ `large_amount` nào nên `F1 = 0`), hệ thống chọn `r.i` lớn nhất (`0.9999`) → **ưu tiên ngưỡng chặt nhất để giảm thiểu cảnh báo giả**.
+3. **`all_alerts(events, threshold_frame(spark, published), RuleConfig()).cache()`:** Chạy lại chính xác 4 luật trong `streaming/rules.py` bằng bộ ngưỡng vừa tối ưu, hợp nhất bằng `unionByName` rồi `.dropDuplicates(["alert_id"])`.
+4. **`hourly_volume()` + `evaluate()`:** Tính khối lượng theo giờ (`hourly_volume`), độ chính xác từng luật + tổng (`rule_eval`), tỷ lệ phát hiện từng mẫu gian lận (`pattern_rate`) → đẩy hết lên ES `batch_view` với `doc_id` định danh rõ ràng (chạy lại cùng giờ sẽ ghi đè sạch, không bị nhân đôi).
+5. **Đóng vòng phản hồi (`Closed-Loop Threshold Feedback`):**
+   - Đẩy bảng ngưỡng mới lên ES `thresholds` (`id_field="asset"` → Speed Layer sẽ tự reload trong vòng tối đa 5 phút!).
+   - Ghi nối đuôi (`mode("append")`) bảng ngưỡng kèm `run_at` xuống HDFS `/pigdata/thresholds` để lưu lịch sử biến động ngưỡng theo thời gian.
+
+#### C. Phát lại dữ liệu HDFS (`batch/replay.py`, dòng 1–81)
+- Dùng để: (1) Demo offline khi mất mạng Internet, (2) Kiểm thử tải nặng gấp `N×`, (3) Chạy lại dữ liệu lịch sử sau khi nâng cấp luật Speed Layer.
+- **`--multiplier N` (dòng 55–61):** `events.crossJoin(F.broadcast(spark.range(N)))`, gắn thêm hậu tố `-x0`, `-x1`... vào `event_id` để mỗi bản sao là một sự kiện độc nhất.
+- **`--shift-to-now` (dòng 62–70):** Tìm `last = max(timestamp)`, cộng bù `run - last` vào toàn bộ cột `timestamp` để sự kiện cuối cùng rơi đúng vào thời điểm hiện tại, đồng thời nối `#replay-{run}` vào `event_id`. **Nếu không có `--shift-to-now`, dữ liệu từ hôm qua đưa vào Speed Layer sẽ bị Watermark 2 phút loại sạch!**
+- **`sortWithinPartitions("timestamp")` (dòng 75):** Sắp xếp lại theo thời gian trước khi bắn lên Kafka bằng đúng biểu thức `partition_key` (`binance → event_id`, còn lại `→ sender`).
 
 ---
 
-### Chặng 4 · Storage & Batch Layer (`batch/`)
+### 3.5. Tầng Serving — Elasticsearch 5 Index, Dashboard UI & Grafana (`serving/`, `deploy/grafana/`)
 
-#### 4.1. Lưu trữ bất biến xuống HDFS (`batch/hdfs_sink.py`)
-- Là một job **Spark Structured Streaming** đọc Kafka từ `earliest`, giữ thêm metadata Kafka (`kafka_partition`, `kafka_offset`, `kafka_time`), ghi xuống `hdfs://namenode:8020/pigdata/events` định dạng **Parquet** (nén cột, đọc cực nhanh), phân vùng `partitionBy("date", "hour")`.
-- Có `checkpointLocation` riêng (`hdfs://namenode:8020/pigdata/checkpoints/hdfs_sink`), trigger mỗi `30 seconds`, tối đa `200,000` offsets/batch.
-- **Tại sao chọn Parquet + phân vùng `date/hour`?**
-  - Parquet lưu theo cột → khi job Batch chỉ cần 3 cột (`asset`, `amount`, `is_injected`) để tính ngưỡng, Spark không cần đọc 7 cột còn lại (column pruning).
-  - Phân vùng `date=2026-11-13/hour=2` → khi `load_events(since, until)` lọc `date >= utc_date(since) & date <= utc_date(until)`, Spark bỏ qua toàn bộ thư mục ngày cũ (partition pruning).
+#### A. Vì sao Elasticsearch & Explicit Mapping lại bắt buộc? (`serving/es.py`, dòng 1–188)
+- **Inverted Index vs Doc Values:**
+  - Mặc định khi đẩy một chuỗi như `"bc1q9sxd-h3a5k"` vào ES không có mapping, ES tạo kiểu `text` (tách từ theo dấu gạch nối để tìm kiếm toàn văn) — **không thể chạy `terms` aggregation hay `sort` trực tiếp**, hoặc gây bùng nổ bộ nhớ Fielddata.
+  - Khai báo tường minh `KEYWORD = {"type": "keyword"}` bảo ES lưu nguyên chuỗi trong cấu trúc cột **Doc Values** trên đĩa → aggregation `top_entities`, `by_rule`, `by_source` chạy trong vài mili-giây!
+  - Khai báo `DATE = {"type": "date", "format": "epoch_millis||strict_date_optional_time"}` cho phép nhận trực tiếp số nguyên epoch millisecond từ Python/Spark mà vẫn hiểu truy vấn `range` thời gian của Grafana.
+- **Chi tiết 5 Index Serving:**
+  1. `alerts` (`_id = alert_id`): Chi tiết từng cảnh báo, `detected_at`, `latency_ms`, `is_true_positive`, `incident_keys`.
+  2. `metrics` (`_id` tự sinh): Snapshot lũy kế `LiveScore` (`tp`, `fp`, `fn`, `precision`, `recall`, `f1`, `events_per_sec`) mỗi micro-batch.
+  3. `realtime_view` (`_id = "{batch_id}:{source}"`): Lưu lượng và số ví riêng biệt theo từng `source` mỗi micro-batch.
+  4. `batch_view` (`_id = "{kind}:{hour}:{key}"`): Kết quả tầng Batch gồm 3 loại (`kind`): `hourly_volume`, `rule_eval`, `pattern_rate`.
+  5. `thresholds` (`_id = asset`): Ngưỡng F1-tuned mới nhất của từng tài sản (`BTCUSDT`, `ETHUSDT`, `BTC`...).
+- **Cơ chế Client thuần `urllib` + Retry (`dòng 111–168`):**
+  - Không cần cài thêm thư viện `elasticsearch-py` lên Spark image (giảm kích thước Docker image, tránh lệch version client/server 8.x).
+  - Chỉ retry khi lỗi mạng (`URLError`, `TimeoutError`, `ConnectionError`) hoặc lỗi máy chủ HTTP `>= 500` (exponential backoff `1→2→4→8→16s`, tối đa 5 lần). Lỗi client `4xx` (như `404` index chưa tạo, `400` sai cú pháp) trả về ngay để xử lý logic, không lặp vô ích.
+  - **Bulk API NDJSON (`dòng 146–168`):** Mỗi document gồm 2 dòng JSON ngăn cách bằng `\n` (`Content-Type: application/x-ndjson`), kiểm tra trường `resp.get("errors")` để không bỏ sót lỗi từng phần tử (lưu ý: ES Bulk trả HTTP `200 OK` ngay cả khi có item bên trong bị lỗi!).
 
-#### 4.2. Phát lại dữ liệu (`batch/replay.py`)
-- Đọc lát cắt thời gian `[since, until)` từ HDFS Parquet.
-- `--multiplier N`: `crossJoin(broadcast(range(N)))` để nhân tải lên `N×` với `event_id` duy nhất (`-x0`, `-x1`...).
-- `--shift-to-now`: cộng bù `run_ms - max_timestamp` vào mọi sự kiện để sự kiện cũ trở thành sự kiện "hiện tại" (nếu không tịnh tiến, watermark 2 phút của Speed Layer sẽ loại bỏ hết vì tưởng là dữ liệu quá cũ!), đồng thời thêm hậu tố `#replay-<run>` vào `event_id`.
-- Sắp xếp theo `timestamp` trong từng partition rồi ghi lại Kafka bằng **đúng logic `partition_key`**.
-
-#### 4.3. Job Batch chạy định kỳ mỗi giờ (`batch/jobs.py` + `batch/run.py`)
-Mỗi lượt chạy (`--hours 24 --every 3600` trên Docker, hoặc `CronJob "0 * * * *"` trên K8s) làm 4 việc:
-1. **`hourly_volume(events)`:** Nhóm theo giờ và `source` → tính `events`, `volume`, `injected`, `approx_count_distinct("sender")` → đẩy vào ES `batch_view` với `doc_id = hourly_volume:<hour>:<source>` (ghi đè sạch, không trùng khi chạy lại).
-2. **`fit_thresholds(events)` — Tối ưu ngưỡng bằng F1:**
-   - **Bước A:** Lọc **chỉ giao dịch sạch** `events.where(~F.col("is_injected"))` để dữ liệu gian lận không kéo ngưỡng lên cao!
-   - **Bước B:** Nhóm theo `asset`, tính 5 phân vị ứng viên `QUANTILES = (0.99, 0.995, 0.999, 0.9995, 0.9999)` bằng `percentile_approx("amount", ..., 10000)`. Bỏ các asset chưa đủ `min_samples = 200` mẫu.
-   - **Bước C:** Broadcast-join 5 ứng viên này với toàn bộ `events` (cả sạch lẫn gian lận) → tính `tp` (`amount > threshold & fraud_pattern == "large_amount"`), `fp` (`amount > threshold & ~is_injected`), `fn` (`amount <= threshold & fraud_pattern == "large_amount"`).
-   - **Bước D:** Chọn ứng viên có **`F1 = 2*tp / (2*tp + fp + fn)` cao nhất** cho từng `asset` (nếu F1 bằng nhau, ưu tiên chỉ số `i` cao hơn → ngưỡng cao hơn → ít cảnh báo giả nhất).
-   - **Bước E:** Đẩy lên ES index `thresholds` (ghi đè theo `_id = asset`) và lưu lịch sử dạng append Parquet xuống `/pigdata/thresholds`.
-3. **`all_alerts(events, thresholds)`:** Chạy lại đúng 4 luật của `streaming/rules.py` trên toàn bộ cửa sổ lịch sử (có `dropDuplicates(["alert_id"])`).
-4. **`evaluate(events, alerts, hours)`:** Tính `Precision`, `Recall`, `F1`, `alerts_per_hour` cho từng luật (`amount`, `burst`, `smurfing`, `relay`, `all`) và `detection_rate` cho từng kịch bản gian lận → đẩy vào ES `batch_view`.
+#### B. Dashboard UI tối giản & Kiểm định Impeccable Critique (`serving/dashboard.py`, `serving/static/*`)
+- **Backend (`serving/dashboard.py`):**
+  - Dùng `ThreadingHTTPServer` (xử lý nhiều request đồng thời bằng stdlib Python, tốn ~30 MB RAM).
+  - `/api/overview?window={15m|1h|24h}&rule={all|amount|burst|smurfing|relay}`: Thực hiện 5 truy vấn ES (1 `metrics` range, 1 `alerts` kèm 3 aggregations `by_rule`, `top_entities`, `p50_latency`, 1 `batch_view`, 1 `realtime_view`, 1 `thresholds`).
+  - **Fallback minh bạch:** Nếu Elasticsearch đang tắt và bật `--allow-snapshot` (mặc định), server nạp [serving/snapshot.json](file:///Users/iamqazolp/Documents/Projects/pigdata/serving/snapshot.json) (dữ liệu thật từ lần chạy Phase 4) và gán nhãn rõ `"mode": "snapshot"` trên thanh tiêu đề để không đánh lừa người xem.
+  - `/api/health`: Trả trạng thái kết nối ES và số lượng document của cả 5 index.
+- **Frontend (`serving/static/{index.html,styles.css,app.js}`):**
+  - Thuần HTML/CSS/Vanilla JS + vẽ biểu đồ bằng **SVG trực tiếp** (0 dependency npm/React/Chart.js, mở tức thì <50ms).
+  - Bảng màu kỹ thuật sáng mát (`#f5f7f9` nền, `#ffffff` card, `#0f766e` deep teal làm 1 màu nhấn duy nhất), font `IBM Plex Sans` + `IBM Plex Mono` (`tabular-nums` giúp số thẳng hàng tuyệt đối).
+  - **Kiểm định `impeccable detect` (62 luật thiết kế UI) + Playwright (2 vòng):** Sửa sạch `flat-type-hierarchy` (`h1` 22px / `h2` 16px = `1.375:1`), `em-dash-overuse`, cắt nhãn trục X, thang trục Y accuracy (`80–100%`), cân bằng chiều cao 2 panel, và tràn ngang mobile (`390×844`) → kết quả cuối cùng **0 anti-patterns, 0 advisories, 0px horizontal overflow** (chi tiết & 4 ảnh chụp tại `docs/IMPECCABLE_CRITIQUE.md`).
+- **Grafana Auto-Provisioning (`deploy/grafana/`):**
+  - Tự động gắn datasource Elasticsearch (`http://elasticsearch:9200`) và dashboard `pigdata.json` qua volume read-only; bật `GF_AUTH_ANONYMOUS_ENABLED=true` (Viewer) nên mở `http://localhost:3001` là thấy ngay biểu đồ không cần đăng nhập.
 
 ---
 
-### Chặng 5 · Speed Layer — Spark Structured Streaming (`streaming/`)
+### 3.6. Hạ tầng Triển khai — Docker Compose Dev/HA & Kubernetes (`deploy/k8s/`)
 
-#### 5.1. Tại sao dùng 4 luật Rule-Based mà KHÔNG có luật số dư & KHÔNG có bước huấn luyện ML riêng?
-- **Không có luật số dư:** Dữ liệu thực từ Binance và Bitcoin mempool **không có số dư tài khoản** (`oldbalanceOrg`, `newbalanceOrig`), nên các luật kiểu PaySim (rút cạn 100% số dư) là bất khả thi trên dữ liệu live.
-- **Phát hiện gian lận = chính 4 luật trong `streaming/rules.py`:** Không cần chờ bước ML mới có Precision/Recall; mỗi cảnh báo do luật bắn ra là một dự đoán dương tính (`Positive`), đem so trực tiếp với nhãn `is_injected` của Fraud Injector để tính `TP / FP / FN → Precision / Recall / F1`.
+#### A. Từ Docker Dev (1 node) → Docker HA → Kubernetes Multi-Node
 
-#### 5.2. Chi tiết kỹ thuật 4 luật (`streaming/rules.py`)
-
-| Luật | Điều kiện toán học | Chế độ Output & Watermark | Chống nhiễu & Chống trùng |
+| Khía cạnh | `docker-compose.yml` (Dev) | `docker-compose.ha.yml` (HA) | `deploy/k8s/base/` (K3s 3-node) |
 |---|---|---|---|
-| `amount` | `amount > threshold(asset)` (nạp từ ES, mặc định `50k USDT` / `20 BTC` / `1M PAYSIM`) | `append` (stateless, broadcast join) | `alert_id = sha1("amount\|" + event_id)` |
-| `burst` | `type == "transfer"`, cửa sổ trượt `5m / 1m`, `n_events >= 15` **VÀ** `n_times >= 5` | `update`, watermark `2 minutes` | `n_times >= 5` loại giao dịch sàn 30 output ở cùng 1 giây; `alert_id = sha1("burst\|" + sender + "\|" + first_event_ms)` gộp 5 cửa sổ chồng lấn thành 1 cảnh báo |
-| `smurfing` | `type == "transfer"`, cửa sổ trượt `5m / 1m`, `n_receivers >= 8` **VÀ** `std/avg <= 0.10` | `update`, watermark `2 minutes` | `when(avg_amount > 0)` chống chia 0 (dust 0 BTC); khóa `sender + first_event_ms` |
-| `relay` | Tự nối `a.join(b)` trên `type == "transfer"` & `sender != receiver`: `a_receiver == b_sender`, `a_event_id != b_event_id`, `0 <= b_time - a_time <= 60s`, `0.95*a_amt <= b_amt <= a_amt`, `b_receiver != a_sender` | `append`, watermark `2 minutes` cả 2 vế | `sender != receiver` lọc 37% tiền thừa Bitcoin; `b_receiver != a_sender` lọc giao dịch ping-pong; `alert_id = sha1("relay\|" + a_id + "\|" + b_id)` |
+| Kafka Brokers | 1 broker (`RF=1`, `3p`) | **3 brokers** (`RF=2`, `min.ISR=2`, `6p`) | **StatefulSet 3 replicas** (`RF=2`, `min.ISR=2`, `6p`, PVC `5Gi`/broker) |
+| HDFS | 1 NameNode + 1 DataNode (`rep=1`) | 1 NameNode + 1 DataNode | **StatefulSet 1 NN + 2 DNs** (`rep=2`, PVC `5Gi`/`10Gi`) |
+| Spark Workers | 1 worker (`4c / 3g`) | **2 workers** (`4c/3g` + `2c/2g`) | **Deployment 2 replicas** (`2c/2g` mỗi pod) + **`PodDisruptionBudget (minAvailable: 1)`** |
+| Batch Layer | Container vòng lặp `--every 3600` | Container vòng lặp `--every 3600` | **`CronJob` (`0 * * * *`)** với `--every 0`, `concurrencyPolicy: Forbid` |
+| Phân tán node | 1 máy host | 1 máy host | **`podAntiAffinity`** ưu tiên đặt các pod Kafka & Spark Worker lên node vật lý khác nhau |
 
-#### 5.3. Tại sao `streaming/job.py` tách thành 4 Streaming Queries song song?
-Trong Spark Structured Streaming:
-1. Cửa sổ trượt tổng hợp (`window_alerts`) cần **`outputMode("update")`** để phát cảnh báo **ngay lập tức** ngay khi ví vượt ngưỡng (nếu dùng `append` mode, Spark phải chờ hết cửa sổ 5 phút + watermark 2 phút = **7 phút** mới xuất cảnh báo → quá chậm!).
-2. Phép nối luồng-với-luồng (`relay_alerts`) lại **bắt buộc dùng `outputMode("append")`** (Spark không hỗ trợ `update` mode cho stream-stream join).
-3. `amount_alerts` cần gọi `thresholds.current()` bên trong `foreachBatch` để nạp bảng ngưỡng mới từ ES mỗi 5 phút (`ThresholdCache`) mà không phải restart query!
-4. `traffic_batch` tổng hợp lưu lượng theo nguồn (`realtime_view`) và chấm điểm `LiveScore` (`metrics`).
-5. **Lợi ích phụ cực lớn:** Mỗi query có thư mục checkpoint riêng (`/pigdata/checkpoints/speed/{amount,window,relay,traffic}`), tách bạch trạng thái và dễ giám sát độ trễ từng luật.
-
-#### 5.4. Watermark 2 phút hoạt động thế nào?
-- Spark theo dõi `max_event_time` đã thấy trên luồng. Mốc watermark là `W = max_event_time - 2 phút`.
-- Bất kỳ sự kiện trễ nào có `event_time < W` sẽ bị bỏ qua.
-- Quan trọng hơn: Spark dựa vào `W` để **dọn bộ nhớ State Store**! Với `window_alerts`, mọi cửa sổ kết thúc trước `W` bị xóa khỏi RAM; với `relay_alerts`, mọi bản ghi `a` hoặc `b` cũ hơn `W - 60s` không thể khớp thêm cặp mới nào nữa nên được giải phóng — nhờ đó Speed Layer chạy bền hàng tuần **không bị rò rỉ bộ nhớ (OOM)**.
-
-#### 5.5. Chống trùng cảnh báo & Giữ nguyên độ trễ (`AlertSink` + `LiveScore`)
-- **`AlertSink.write`:** Ghi vào ES bằng thao tác `update` với `upsert` và `upsert_only=("detected_at", "latency_ms")`:
-  - Lần đầu tiên `alert_id` xuất hiện → ES chèn đủ cả `detected_at` và `latency_ms = detected_at - last_event_ms`.
-  - Lần sau cửa sổ trượt cập nhật thêm sự kiện vào cùng `alert_id` → ES chỉ cập nhật `n_events`, `amount_total`... còn **`detected_at` và `latency_ms` được giữ nguyên từ lần phát hiện đầu tiên!**
-- **`LiveScore` (`streaming/metrics.py`):**
-  - Thread-safe bằng `threading.Lock()` (vì 4 query chạy trên 4 thread khác nhau trong driver!).
-  - **Precision (theo cảnh báo):** `tp / (tp + fp)`, trong đó 1 cảnh báo là TP khi `n_injected > 0` và `n_injected * 2 >= n_events` (ít nhất 50% sự kiện trong cảnh báo là gian lận).
-  - **Recall (theo vụ việc — incident-level):** `len(self._incidents & self._detected) / len(self._incidents)`. Dù cảnh báo đến trước `traffic_batch` vài giây, phép giao hai tập hợp vẫn tính đúng không lệch thứ tự!
+#### B. Giải thích 7 khái niệm Kubernetes trong `deploy/k8s/` (dễ bị hỏi khi bảo vệ!)
+1. **Tại sao Kafka và HDFS dùng `StatefulSet` + `Headless Service (clusterIP: None)` thay vì `Deployment`?**
+   - `Deployment` tạo pod có tên ngẫu nhiên (`spark-worker-7f8b9...`) và dùng chung cấu hình, phù hợp dịch vụ không trạng thái (stateless).
+   - `StatefulSet` cấp cho mỗi pod một **tên định danh cố định có thứ tự** (`kafka-0`, `kafka-1`, `kafka-2`) kết hợp `Headless Service` tạo DNS riêng từng pod (`kafka-0.kafka-headless.pigdata.svc.cluster.local`), giúp `KAFKA_CONTROLLER_QUORUM_VOTERS` biết chính xác địa chỉ từng broker và `volumeClaimTemplates` gắn chết ổ PVC `kafka-data-kafka-0` vào đúng `kafka-0` khi pod bị tạo lại!
+   - Xem cách tính `KAFKA_NODE_ID` tự động trong `deploy/k8s/base/kafka.yaml` (dòng 69): `export KAFKA_NODE_ID=$((${HOSTNAME##*-} + 1))` → `kafka-0` thành ID `1`, `kafka-1` thành ID `2`, `kafka-2` thành ID `3`!
+2. **Tại sao `batch-layer` trên K8s chuyển từ vòng lặp `while True` sang `CronJob` (`deploy/k8s/base/jobs.yaml`, dòng 79–123)?**
+   - Job Batch chỉ chạy ~1–2 phút mỗi giờ. Chạy bằng `CronJob` với `--every 0` giúp pod chạy xong tự thoát (`Completed`), giải phóng toàn bộ 768 MiB–1.2 GiB RAM cho cụm trong 58 phút còn lại!
+   - `concurrencyPolicy: Forbid`: Nếu lượt chạy trước quá nặng chưa xong khi tới giờ mới, K8s **không khởi chạy lượt chồng chéo** gây tranh chấp tài nguyên.
+3. **`PodDisruptionBudget` (`spark-worker-pdb`, `minAvailable: 1`):** Bảo vệ cụm khi quản trị viên nâng cấp/drain node K8s — K8s không bao giờ tắt đồng thời cả 2 Spark Worker làm gián đoạn Speed Layer.
+4. **`ConfigMap` (`pigdata-config`, `hadoop-config`):** Tách toàn bộ cấu hình (`KAFKA_BOOTSTRAP`, `HDFS_URL`, `ES_URL`, `dfs.replication=2`) khỏi Docker image; đổi cấu hình không cần build lại image.
+5. **`readinessProbe`:** K8s chỉ định tuyến lưu lượng vào pod khi cổng dịch vụ thực sự sẵn sàng (Kafka mở cổng `29092`, NameNode trả HTTP 200 tại `/webhdfs/v1/?op=GETFILESTATUS`, Spark Master mở `:8080`).
+6. **Sự khác nhau giữa `deploy/k8s/base/` (Kustomize) và `deploy/k8s/operators/` (CRDs):**
+   - `base/` chạy ngay trên cụm K3s/Minikube mới cài không cần cài thêm Operator bên thứ 3 — gọn nhẹ, dễ kiểm chứng trong phòng lab.
+   - `operators/` cung cấp manifest **Custom Resource Definitions (CRD)** chuẩn doanh nghiệp cho **Strimzi** (`Kafka`, `KafkaNodePool`, `KafkaTopic`), **Spark Operator** (`SparkApplication`, `ScheduledSparkApplication`), và **ECK** (`Elasticsearch`, `Kibana`) — tự động hóa rolling upgrade, chứng chỉ TLS và tái cân bằng partition ở quy mô production.
+7. **`deploy/k8s/setup-k3s.sh`:** Tự động hóa cài đặt cụm K3s 3 node (1 server + 2 agents), build & import image `pigdata-ingest`, `pigdata-spark`, `pigdata-dashboard` vào containerd của K3s rồi chạy `kubectl apply -k deploy/k8s/base`.
 
 ---
 
-### Chặng 6 · Serving, Dashboard, Kubernetes & Benchmarks (`serving/`, `deploy/k8s/`, `scripts/`)
+### 3.7. Thực nghiệm Mở rộng, Chịu lỗi & 62 Automated Tests (`scripts/`, `tests/`)
 
-1. **Elasticsearch (`serving/es.py`):** 5 index có explicit mapping (ngày kiểu `epoch_millis||strict_date_optional_time`, chuỗi định danh kiểu `keyword` để chạy term aggregation không bị tách từ):
-   - `alerts`: từng cảnh báo chi tiết
-   - `metrics`: snapshot `LiveScore` + TPS mỗi micro-batch
-   - `realtime_view`: tổng hợp theo micro-batch và từng `source`
-   - `batch_view`: `hourly_volume`, `rule_eval`, `pattern_rate`
-   - `thresholds`: ngưỡng F1-tuned mới nhất của từng `asset`
-   - Client viết thuần `urllib` (stdlib) kèm retry exponential backoff `1s → 2s → 4s → 8s → 16s` khi ES bận hoặc restart.
-2. **Dashboard UI (`serving/dashboard.py` + `serving/static/`) & Grafana (`deploy/grafana/`):**
-   - API `/api/overview` thực thi đúng 5 truy vấn/aggregation ES (`by_rule`, `top_entities`, `p50_latency`, `by_source`, `thresholds`).
-   - Giao diện tự xây dựng cực kỳ sạch, ít chữ, dùng font `IBM Plex Sans` + `IBM Plex Mono`, 1 màu nhấn deep teal `#0f766e`, vượt qua `impeccable detect` với **0 anti-patterns và 0 advisories** ở cả desktop và mobile.
-   - Kèm sẵn Grafana auto-provisioned ở cổng `:3001` để đáp ứng chuẩn công cụ giám sát công nghiệp.
-3. **Kubernetes (`deploy/k8s/`):**
-   - `deploy/k8s/base/`: Kustomize chạy ngay trên K3s/Minikube đa node gồm Kafka StatefulSet **3 broker (`RF=2, min.insync.replicas=2, 6 partitions`)**, HDFS 1 NameNode + 2 DataNodes, Spark Master + 2 Workers (`PodDisruptionBudget minAvailable: 1`, `podAntiAffinity`), ES, Dashboard, Grafana, 3 producer `Deployment`, `hdfs-sink` & `speed-layer` `Deployment`, và `batch-layer` chạy theo `CronJob` (`0 * * * *`, `concurrencyPolicy: Forbid`).
-   - `deploy/k8s/operators/`: Manifest CRD chuẩn cho **Strimzi**, **Spark Operator** (`SparkApplication` / `ScheduledSparkApplication`) và **ECK** (`Elasticsearch` / `Kibana`).
-4. **Mở rộng & Chịu lỗi (Phase 7):**
-   - `scripts/benchmark_phase7.py` chứng minh thực tế trên PySpark:
-     - Scale `1 core/3p → 6 cores/6p` trên 40k sự kiện: thông lượng tăng từ **`9,967 → 26,980 ev/s` (`2.71×`)**, kết quả cảnh báo giống hệt (`172`).
-     - Scale tải phát lại `1× (10k) → 8× (80k)`: thông lượng đạt **`32,135 ev/s`**, cảnh báo tăng tuyến tính chuẩn xác (`49 → 98 → 196 → 392`).
-     - Crash-recovery giữa chừng (dừng Spark sau 4,000 sự kiện, 8,000 sự kiện đến trong lúc tắt, bật lại Spark trên cùng checkpoint): **`12,000 in == 12,000 out`**, **`0 lost`**, **`0 duplicate`**, phục hồi trong **`2.47s`**, khớp **`21/21` cảnh báo**.
-   - `scripts/chaos_test.py` + `docker-compose.ha.yml` cho phép kill trực tiếp container/pod `spark-worker` hoặc `kafka-broker` giữa luồng và xác minh tự phục hồi.
+#### A. Giải thích bộ Benchmark Phase 7 (`scripts/benchmark_phase7.py`)
+1. **Thí nghiệm 1 — Parallelism Scaling (cố định 40,000 sự kiện, thay đổi số core & partition):**
+   - Chạy lần lượt 4 cấu hình trên PySpark 4.3.0: `local[1]` + `3p`, `local[2]` + `3p`, `local[4]` + `6p`, `local[6]` + `6p`.
+   - **Kiểm chứng tính đúng đắn (Invariance):** Cả 4 cấu hình đều sinh ra chính xác **`172` cảnh báo** → chứng minh tăng mức song song không làm thay đổi kết quả nghiệp vụ!
+   - **Kết quả:** Thời gian giảm từ **`4.013s → 1.483s`**, thông lượng tăng **`9,967 → 26,980 ev/s` (`2.71×` speedup)**.
+2. **Thí nghiệm 2 — Replay Load Scaling (cố định `4 cores / 6 partitions`, nhân tải `1× → 8×`):**
+   - `1× (10k)` = `4,978 ev/s` (`49` alerts) → `2× (20k)` = `11,702 ev/s` (`98` alerts) → `4× (40k)` = `16,285 ev/s` (`196` alerts) → `8× (80k)` = `32,135 ev/s` (`392` alerts).
+   - **Chú ý điều thú vị:** Cảnh báo tăng tuyến tính hoàn hảo (`49 × 1, × 2, × 4, × 8`), còn thông lượng tăng vọt từ `4,978` lên `32,135 ev/s` vì chi phí cố định khởi tạo job Spark (~1.5s) được dàn trải đều trên 80,000 sự kiện!
+3. **Thí nghiệm 3 — Fault-Tolerance Checkpoint Crash-Recovery:**
+   - Giai đoạn 1: Đưa `4,000` sự kiện đầu vào nguồn file streaming → chạy `availableNow=True` → ghi kết quả + lưu checkpoint → **dừng cứng `spark1.stop()`** mô phỏng crash.
+   - Giai đoạn 2: Khi Spark đang tắt, `8,000` sự kiện mới tiếp tục đổ vào nguồn.
+   - Giai đoạn 3: Khởi tạo `SparkSession` mới (`spark2`) trỏ vào **cùng thư mục checkpoint** → đo thời gian phục hồi **`2.47s`**.
+   - **Đối chiếu kết quả:** Tổng vào = `12,000`, tổng ra = `12,000` (`unique = 12,000`), **`lost = 0`**, **`duplicates = 0`**, tổng cảnh báo khớp tuyệt đối **`21 / 21`** so với lần chạy liền mạch!
 
----
+#### B. Chaos Testing trực tiếp cấp cụm (`scripts/chaos_test.py`)
+- Tự động đọc tổng số sự kiện hiện tại từ ES `metrics`, sau đó **kill đột ngột** container `spark-worker-2` hoặc `kafka-3` (trên Docker HA) hoặc `kubectl delete pod --grace-period=0 --force` (trên K8s), rồi theo dõi ES `metrics` xác nhận số sự kiện tiếp tục tăng trở lại và in ra thời gian phục hồi (giây).
 
-## Phần 3. Ngân hàng 25 Câu hỏi "Chống Sấy" từ GVHD & Hội đồng
-
-### Nhóm A — Bài toán, Dữ liệu & Mô hình Tổng thể
-
-**1. Tại sao dùng Kiến trúc Lambda mà không dùng Kappa (chỉ có Streaming)?**
-> **Trả lời:** Trong bài toán gian lận tài chính, **Speed Layer** cần độ trễ thấp (vài giây) nên chỉ giữ state trong cửa sổ ngắn (5 phút) và dùng ngưỡng hiện có. Nhưng muốn tính lại ngưỡng tối ưu (phân vị `p99–p99.99` theo F1) trên toàn bộ lịch sử 24 giờ, hoặc sửa luật rồi chạy đánh giá lại dữ liệu cũ, ta cần một kho lưu trữ bất biến giá rẻ (**HDFS Parquet**) và **Batch Layer** đọc lại hàng trăm nghìn đến hàng triệu bản ghi. Lambda kết hợp được ưu điểm của cả hai tầng, và chúng em dùng chung 1 file code `streaming/rules.py` nên khắc phục được nhược điểm "bảo trì 2 bộ code khác nhau" của Lambda truyền thống.
-
-**2. Sao lại có Precision / Recall / F1 khi nhóm chưa huấn luyện mô hình Machine Learning?**
-> **Trả lời:** Trong đồ án này, hệ thống phát hiện gian lận là **rule-based theo thời gian thực** (4 luật trong `streaming/rules.py`), không có bước ML riêng. Chính các cảnh báo do 4 luật phát ra là kết quả dự đoán (`Positive`), còn cờ `is_injected` của Fraud Injector là nhãn chuẩn (`Ground Truth`). So sánh hai bên cho ra đúng `TP / FP / FN → Precision / Recall / F1` ở cả Speed Layer và Batch Layer.
-
-**3. Có bị "gian lận" (data leakage) khi dùng `is_injected` trong hệ thống không?**
-> **Trả lời:** Tuyệt đối không ạ. Trong `streaming/rules.py`, cả 4 luật chỉ lọc/tính toán trên các trường quan sát được (`amount`, `timestamp`, `sender`, `receiver`, `type`, `price`), hoàn toàn không đụng tới `is_injected` hay `fraud_pattern`. Ở `batch/jobs.py`, `fit_thresholds()` dùng `~is_injected` đóng vai trò **dữ liệu lịch sử đã xác minh là giao dịch hợp lệ** (tương đương danh sách case đã kiểm toán trong thực tế ngân hàng) để hiệu chỉnh ngưỡng.
-
-**4. Tỷ lệ 2% gian lận có quá cao so với thực tế không?**
-> **Trả lời:** Đúng là cao hơn thực tế (<0.1%), và nhóm đã nêu rõ trong mục Giới hạn (Limitations). Nếu để 0.01% ở tốc độ demo ~100–200 ev/s, phải chờ hàng chục phút mới thấy 1 vụ gian lận để đánh giá Recall. Mức ~2% đủ thấp để không làm méo tải hệ thống, nhưng đủ dày để trong 5–10 phút có hàng trăm vụ gian lận kiểm chứng độ chính xác.
-
-**5. Tại sao không dùng luật kiểm tra số dư tài khoản như bài toán PaySim?**
-> **Trả lời:** Vì nguồn dữ liệu thực trực tuyến (Binance `@trade` và Bitcoin unconfirmed transactions) **không cung cấp số dư tài khoản**. Mọi luật đều được thiết kế chỉ dựa trên thuộc tính sẵn có của sự kiện (giá trị, tần suất, độ phân tán số tiền, đồ thị chuỗi ví).
-
-**6. Nếu mất mạng Internet lúc demo thì hệ thống có chết không?**
-> **Trả lời:** Không ạ. Nhóm có 2 lớp dự phòng: (1) phát lại dữ liệu thật đã lưu trong HDFS Parquet bằng `batch/replay.py --shift-to-now`, hoặc (2) chạy nguồn `paysim` đọc từ file CSV cục bộ `data/paysim_sample.csv` với `--rate` tùy chỉnh.
+#### C. Bộ 62 Unit & Integration Tests (`tests/`)
+| File test | Số test chính & Phạm vi kiểm chứng |
+|---|---|
+| `tests/test_parsers.py` | Kiểm chứng `Event` validation (kể cả bẫy `bool`), fixture thật của Binance, Blockchain fan-out/OP_RETURN, PaySim, `partition_key`, và độ hội tụ tỷ trọng 4 kịch bản Injector |
+| `tests/test_schema.py` | Kiểm chứng Spark `decode`, lọc JSON lỗi, `timestamp_millis` UTC, `partition_columns`, `asset` & `incident_key` |
+| `tests/test_rules.py` | Kiểm chứng cả 4 luật Spark (`amount`, `burst` + lọc sàn `n_times>=5`, `smurfing` + lọc dust `avg=0`, `relay` + lọc `sender==receiver` & ping-pong) và chống trùng cửa sổ chồng lấn |
+| `tests/test_metrics.py` | Kiểm chứng `LiveScore` alert-level Precision, incident-level Recall, xử lý alert đến trước traffic, thread-safety |
+| `tests/test_batch.py` | Kiểm chứng `load_events` partition pruning, `hourly_volume`, `fit_thresholds` F1-tuning + phá hòa, `evaluate` |
+| `tests/test_es.py` | Mock HTTP server kiểm chứng `ensure_indices`, Bulk NDJSON, `upsert_only`, retry backoff trên 5xx và không retry 4xx |
+| `tests/test_serving.py` | Kiểm chứng `/api/overview`, `/api/health`, filter theo luật/cửa sổ thời gian, và chế độ `snapshot` fallback |
+| `tests/test_k8s_manifests.py` | Parse chặt toàn bộ YAML K8s base + operators (Ruby Psych), xác nhận StatefulSet/CronJob/PDB, JSON Grafana và cú pháp `bash -n setup-k3s.sh` |
+| `tests/test_benchmarks.py` | Kiểm chứng tính toàn vẹn số liệu `phase7_results.json` (`zero_data_loss == True`, cảnh báo bất biến) và sự tồn tại của biểu đồ SVG/PNG |
 
 ---
 
-### Nhóm B — Kafka & Phân vùng
+## Phần 4 · Sổ tay Tác chiến Bảo vệ Trực tiếp (Live Defense Playbook)
 
-**7. Tại sao chọn Kafka làm bộ đệm giữa Producer và Spark mà không đẩy thẳng từ WebSocket vào Spark?**
-> **Trả lời:** Kafka tách biệt hoàn toàn tốc độ sản xuất và tiêu thụ (decoupling), chịu được tải đột biến (backpressure) khi Binance tăng vọt lên 700 ev/s, lưu bền vững theo offset cho phép **nhiều consumer độc lập** (cả `hdfs-sink` lẫn `speed-layer`) cùng đọc một luồng dữ liệu duy nhất và hỗ trợ đọc lại từ checkpoint khi Spark gặp sự cố.
+### 4.1. Thầy/Cô hỏi chứng minh điểm nào → Mở đúng file & dòng đó!
 
-**8. Giải thích cách chia Partition Key trong `ingestion/producer.py`.**
-> **Trả lời:** Binance dùng `event_id` làm key để chia đều lưu lượng khổng lồ của 20 cặp USDT ra tất cả các partition (~33.3% mỗi partition), giúp các executor Spark không bị 1 partition tắc nghẽn. Ngược lại, các nguồn ví (`blockchain`, `injector`, `paysim`) dùng `sender` làm key để toàn bộ giao dịch của 1 ví nằm chung 1 partition, đảm bảo đúng thứ tự thời gian cho cửa sổ trượt.
+| Yêu cầu của Giảng viên | Mở ngay file & dòng | Điểm nhấn cần chỉ vào màn hình |
+|---|---|---|
+| "Schema chung của em đâu?" | `ingestion/schema.py` (L10–39) & `streaming/schema.py` (L18–31) | 10 trường khớp 100%, bất biến `frozen=True`, không có trường số dư |
+| "Chia partition Kafka thế nào để không skew?" | `ingestion/producer.py` (L20–21) | `event_id` cho `binance`, `sender` cho các nguồn ví |
+| "Chứng minh không bị data leakage đi!" | `streaming/rules.py` (L84–219) | Cả 4 luật không hề có `is_injected` hay `fraud_pattern` trong `where`/`join` |
+| "Làm sao biết `burst` không bắt nhầm sàn Bitcoin?" | `streaming/rules.py` (L129, L142) | `approx_count_distinct("timestamp") >= 5` (`burst_min_times`) |
+| "Làm sao cửa sổ trượt không tạo 5 cảnh báo trùng?" | `streaming/rules.py` (L69–74, L168–169) | `sha1(rule \| entity \| first_event_ms)` không có `window_start` |
+| "Sao cập nhật cảnh báo không làm sai `latency_ms`?" | `serving/es.py` (L146–158) & `streaming/job.py` (L85) | `update` + `upsert` với `upsert_only=("detected_at", "latency_ms")` |
+| "Speed Layer lấy ngưỡng từ Batch kiểu gì?" | `streaming/job.py` (L45–65, L119–121) | `ThresholdCache` TTL 300s gọi `es.search_all("thresholds")` trong `amount_batch` |
+| "Công thức F1-tuning ngưỡng viết ở đâu?" | `batch/jobs.py` (L55–101) | Lọc `~is_injected` → 5 quantiles → broadcast join → chọn `(f1, r.i)` lớn nhất |
+| "Làm sao replay dữ liệu cũ qua Watermark 2 phút?" | `batch/replay.py` (L55–70) | `--shift-to-now` cộng `run - max_ts` và `--multiplier` nhân bản sự kiện |
+| "Tách 4 streaming query ở đâu?" | `streaming/job.py` (L179–184) | `amount`, `window` (`update`), `relay` (`append`), `traffic` + checkpoint riêng |
+| "Tỷ lệ 4 mẫu gian lận chia đều thế nào?" | `ingestion/sources/injector.py` (L40–48, L185–214) | `incident_weight = event_share / avg_events` + vòng lặp `credits` |
+| "Elasticsearch mapping nằm đâu?" | `serving/es.py` (L14–104) | 5 index explicit mapping (`KEYWORD`, `DATE epoch_millis`) |
+| "Cấu hình K8s chịu lỗi & CronJob đâu?" | `deploy/k8s/base/kafka.yaml`, `spark.yaml`, `jobs.yaml` | Kafka StatefulSet 3b, Spark Worker PDB `minAvailable: 1`, Batch `CronJob` |
+| "Bằng chứng test tự động & benchmark đâu?" | `docs/benchmarks/phase7_results.json` & `tests/` | Chạy `.venv/bin/python -m pytest -q tests/` (62 passed) |
 
-**9. Kafka KRaft khác gì Kafka + ZooKeeper cũ?**
-> **Trả lời:** KRaft (Kafka Raft) loại bỏ hoàn toàn cụm ZooKeeper rời; metadata cluster và việc bầu leader partition được đồng thuận trực tiếp giữa các controller broker qua Raft (`KAFKA_CONTROLLER_QUORUM_VOTERS`), giảm tài nguyên, đơn giản hóa vận hành và là kiến trúc mặc định duy nhất từ Kafka 4.x.
+### 4.2. Các Lệnh Demo Chạy Ngay Trong Phòng Bảo vệ
 
-**10. Bật `enable_idempotence=True` trong `aiokafka` có tác dụng gì?**
-> **Trả lời:** Khi producer gửi tin lên broker nhưng bị timeout nhận ACK và tự gửi lại, broker kiểm tra `(ProducerID, SequenceNumber)` để loại bỏ bản ghi trùng lặp, bảo đảm ngữ nghĩa ghi **chính xác một lần (exactly-once per partition)** ở phía producer.
+**1. Demo tức thì KHÔNG cần mạng / KHÔNG cần Docker (chạy trong <5 giây):**
+```bash
+# 1) Chạy Dashboard UI ngay trên laptop (tự hiện snapshot thật từ Phase 4):
+.venv/bin/python -m serving.dashboard --port 3000
+# Mở http://localhost:3000 → chuyển đổi TPS / Accuracy, bấm lọc Amount / Burst / Smurfing / Relay
 
-**11. Nếu 1 broker Kafka chết giữa chừng thì điều gì xảy ra?**
-> **Trả lời:** Ở cấu hình HA/Kubernetes (`3 brokers`, `replication_factor=2`, `min.insync.replicas=2`), mỗi partition có 1 leader và 1 follower trên 2 broker khác nhau. Khi 1 broker chết, Raft controller tự bầu follower còn sống làm leader mới trong vài giây; producer và Spark consumer tự cập nhật metadata và chạy tiếp với **0 bản ghi bị mất**.
+# 2) Chạy kiểm chứng toàn bộ 62 unit & integration tests (PySpark + ES + Serving + K8s):
+.venv/bin/python -m pytest -q tests/
+
+# 3) Chạy lại toàn bộ benchmark mở rộng & crash-recovery (mất ~45 giây):
+.venv/bin/python scripts/benchmark_phase7.py
+```
+
+**2. Demo toàn cụm Docker Compose (nếu chạy sẵn cụm):**
+```bash
+docker compose up -d --build
+.venv/bin/python scripts/check_layers.py        # Kiểm tra Kafka + HDFS + 5 index ES
+# Mở:
+# - PigData Dashboard: http://localhost:3000
+# - Grafana:           http://localhost:3001
+# - Kafka UI:          http://localhost:8081
+# - Spark Master UI:   http://localhost:8080
+# - HDFS NameNode UI:  http://localhost:9870
+```
+
+### 4.3. Bảng Con số Thực nghiệm Phải Thuộc Lòng (Phases 1–7)
+
+| Hạng mục | Con số thực đo |
+|---|---|
+| Soak test ổn định (Phase 1–2) | **13+ giờ**, **`1,327,457` sự kiện**, **0 lỗi schema**, đỉnh **`700.5 ev/s`** |
+| Phân bố 3 partition Kafka (sau fix key) | **`34.1% / 32.5% / 33.4%`** (trước fix chỉ băm `sender`: dồn >57% vào 2 mã BTC/ETH) |
+| Kho HDFS Parquet thực tế (Phase 3) | **`233,239` sự kiện**, **`21` tài sản** (`BTCUSDT`: 105,867; `ETHUSDT`: 45,615; `BTC`: 6,678) |
+| Hiệu quả F1-Tuning trên luồng live 15s (3,854 ev) | Ngưỡng cố định `p99.5`: F1 **`85.8%`** (`10 FP`) → F1-Tuned: F1 **`96.7%`**, Precision **`100%`** (`0 FP`), Recall **`93.5%`** |
+| Speed Layer live trên Docker (40,187 ev @ 104.1 ev/s) | `burst` **100% P (`p50 7.1s`)**, `smurfing` **100% P (`p50 9.3s`)**, `relay` **94.1% P (`p50 12.8s`)**, `amount` **90.0% P (`p50 14.2s`)**; `LiveScore` tổng **F1 `90.7%`** (`P 88.8%`, `R 92.8%`) |
+| Kiểm định UI (`impeccable detect`) | **0 anti-patterns · 0 advisories · 0px mobile overflow** (`1440×900` & `390×844`) |
+| Benchmark Parallelism (40,000 ev, 172 alerts) | `1c/3p`: **`9,967 ev/s`** (`1.00×`) → `6c/6p`: **`26,980 ev/s`** (**`2.71×`** speedup, `1.483s`) |
+| Benchmark Replay Load (`4c/6p`, `1× → 8×`) | `10k → 80k` ev: **`4,978 → 32,135 ev/s`**, alerts tuyến tính **`49 → 98 → 196 → 392`** |
+| Benchmark Crash-Recovery (Checkpoint) | `12,000` in = `12,000` out (`4k` trước crash + `8k` lúc tắt): **`0 lost · 0 dup · 21/21 alerts · 2.47s`** |
+| Test Suite tự động | **`62 / 62 passed`** trên PySpark 4.3.0 |
 
 ---
 
-### Nhóm C — Spark Structured Streaming, Watermark & 4 Luật
+## Phần 5 · Ngân hàng 45 Câu hỏi "Chống Sấy"
 
-**12. Tại sao phải tách Speed Layer thành 4 Streaming Queries thay vì gom thành 1?**
-> **Trả lời:** Thứ nhất, `window_alerts` (`burst`/`smurfing`) cần `outputMode("update")` để báo động ngay lập tức khi đủ ngưỡng, còn `relay_alerts` (stream-stream inner join) bắt buộc `outputMode("append")`. Thứ hai, `amount_alerts` cần nạp lại ngưỡng từ ES trong `foreachBatch` mỗi 5 phút. Tách 4 query giúp mỗi luật có checkpoint và tiến độ độc lập.
+*(Mỗi câu trình bày rõ **ý đồ câu hỏi** + **câu trả lời ngắn gọn, trúng trọng tâm**.)*
 
-**13. Watermark 2 phút hoạt động thế nào? Nếu có sự kiện trễ 3 phút thì sao?**
-> **Trả lời:** Spark lấy mốc thời gian sự kiện lớn nhất từng thấy trừ đi 2 phút làm ngưỡng watermark `W`. Sự kiện đến muộn hơn `W` (ví dụ trễ 3 phút) sẽ bị Spark bỏ qua không cập nhật state cửa sổ nữa, đổi lại Spark có thể **xóa state của các cửa sổ cũ hơn `W`** khỏi bộ nhớ để job chạy vô hạn mà không tràn RAM.
+### Nhóm A · Bài toán, Dữ liệu & Kiến trúc Lambda (Câu 1–8)
 
-**14. Tại sao `burst` cần thêm điều kiện `n_times >= 5` ngoài `n_events >= 15`?**
-> **Trả lời:** Vì trên mạng Bitcoin thật, một giao dịch rút tiền hàng loạt của sàn giao dịch (batch payout) có 20–50 đầu ra nhưng tất cả đều có **cùng 1 timestamp** của giao dịch gốc. Nếu chỉ đếm `n_events >= 15` sẽ bắt nhầm rất nhiều giao dịch sàn. Yêu cầu `n_times >= 5` phân biệt được "bắn nhiều giao dịch liên tiếp ở nhiều mốc thời gian" (`burst`) với "1 giao dịch multi-output".
+**1. Tại sao dùng Kiến trúc Lambda mà không dùng Kappa (chỉ giữ Streaming)?**
+> **Trả lời:** Speed Layer chỉ giữ trạng thái trong cửa sổ ngắn (5 phút) để phản hồi vài giây, nhưng bài toán cần phân tích lại toàn bộ lịch sử 24 giờ để tối ưu ngưỡng phân vị (`p99–p99.99`) theo F1 và đánh giá độ chính xác định kỳ. Kho HDFS Parquet kết hợp Batch Layer cho phép lưu trữ rẻ, bất biến và chạy lại bất kỳ lúc nào. Nhược điểm lớn nhất của Lambda truyền thống là phải viết 2 bộ code khác nhau — nhóm đã khắc phục hoàn toàn bằng cách **dùng chung duy nhất 1 module `streaming/rules.py`** cho cả hai tầng.
 
-**15. Tại sao `smurfing` dùng hệ số biến thiên `CV = std / avg <= 0.10` và phải có `when(avg_amount > 0)`?**
-> **Trả lời:** Bản chất của smurfing (structuring) là chia một số tiền thành nhiều khoản nhỏ **gần bằng nhau** (lách ngưỡng) gửi cho nhiều ví (`n_receivers >= 8`), nên độ lệch chuẩn chia trung bình (`CV`) rất nhỏ (`<= 0.10`), bất kể đơn vị là 0.09 BTC hay 9,000 USD. Điều kiện `avg_amount > 0` tránh chia cho 0 khi gặp giao dịch "bụi" 0 BTC.
+**2. Sao chưa thấy huấn luyện Machine Learning mà đã có Precision, Recall, F1?**
+> **Trả lời:** Hệ thống phát hiện gian lận của nhóm thuộc dạng **Rule-Based theo thời gian thực** (4 luật trong `streaming/rules.py`), không có bước huấn luyện ML riêng. Mỗi cảnh báo luật bắn ra chính là dự đoán dương tính (`Positive`), đem đối chiếu với nhãn chuẩn `is_injected` của Fraud Injector để tính `TP / FP / FN → Precision / Recall / F1`. Nếu sau này mở rộng thêm mô hình ML (ví dụ Isolation Forest / GBDT), mô hình chỉ cần nối vào như Query thứ 5 trong Speed Layer mà không cần sửa kiến trúc.
 
-**16. Làm thế nào `relay_alerts` không bị nhiễu bởi giao dịch Bitcoin thật?**
-> **Trả lời:** Trên Bitcoin, 37% đầu ra là **tiền thừa trả về chính ví gửi** (`sender == receiver`). Luật `relay_alerts` lọc bỏ ngay `sender != receiver`, đồng thời chặn vòng lặp `b_receiver != a_sender`, và chỉ ghép cặp khi chặng sau đi ra trong vòng `60 giây` với số tiền giữ lại `95%–100%` (khớp bản chất rửa tiền peeling chain trừ phí mạng).
+**3. Có bị gian lận dữ liệu (Data Leakage) khi dùng cờ `is_injected` không?**
+> **Trả lời:** Không ạ. Trong `streaming/rules.py`, cả 4 luật chỉ lọc/tính toán thuần túy trên các trường quan sát được (`amount`, `timestamp`, `sender`, `receiver`, `type`, `price`), tuyệt đối không dùng `is_injected` hay `fraud_pattern` làm điều kiện phát hiện. Cờ `is_injected` chỉ dùng cho 2 mục đích hợp lệ: (1) đánh giá Precision/Recall/F1, và (2) trong `batch/jobs.py:fit_thresholds()` đóng vai trò tập lịch sử đã xác minh (tương đương case đã được đội kiểm toán ngân hàng gắn nhãn) để hiệu chỉnh ngưỡng.
 
-**17. Tại sao cửa sổ 5 phút trượt mỗi 1 phút không tạo ra 5 cảnh báo trùng nhau cho 1 vụ `burst`?**
-> **Trả lời:** Vì nhóm không đưa `window_start` vào khóa cảnh báo, mà băm `alert_id = sha1(rule | sender | first_event_ms)`. Cả 5 cửa sổ chồng lấn chứa cùng một chuỗi `burst` đều có chung `first_event_ms` → sinh ra đúng **1 `alert_id`** → khi `AlertSink` upsert vào Elasticsearch theo `_id = alert_id`, chỉ tồn tại đúng 1 tài liệu cảnh báo duy nhất.
+**4. Tại sao không có luật phát hiện rút cạn số dư như bài toán PaySim?**
+> **Trả lời:** Vì hai nguồn thời gian thực là Binance `@trade` và Bitcoin mempool **không cung cấp số dư tài khoản** (`oldbalance`, `newbalance`). Mọi luật đều phải xây dựng từ hành vi quan sát được trên luồng giao dịch (giá trị đột biến, tần suất dồn dập, chia nhỏ đồng đều, chuyển tiếp dây chuyền).
 
-**18. Vậy khi cửa sổ cập nhật lại lần thứ 2, `latency_ms` có bị ghi đè lớn lên không?**
-> **Trả lời:** Không ạ! Trong `serving/es.py:bulk`, nhóm truyền `upsert_only=("detected_at", "latency_ms")`. Với tài liệu đã tồn tại, Elasticsearch chạy `update` chỉ ghi đè `n_events`, `amount_total`... còn `detected_at` và `latency_ms` chỉ ghi lúc `upsert` đầu tiên — giữ chính xác độ trễ phát hiện ban đầu.
+**5. Tỷ lệ ~2% gian lận có thực tế không?**
+> **Trả lời:** Thực tế tỷ lệ gian lận tài chính thường `<0.1%`, và nhóm đã thừa nhận rõ trong mục Limitations của báo cáo. Nhóm chọn ~2% (`4 ev/s` trên nền ~200 ev/s) vì nếu để 0.01%, trong buổi demo 5–10 phút gần như không có vụ gian lận nào xuất hiện để đo Recall. Tỷ lệ 2% đủ nhỏ để không làm lệch tải cụm nhưng đủ dày để đánh giá thống kê cả 4 luật.
+
+**6. Tại sao phải kết hợp cả Binance lẫn Blockchain? Dùng 1 nguồn không đủ à?**
+> **Trả lời:** Hai nguồn đại diện cho hai dạng dữ liệu tài chính bổ sung cho nhau: **Binance** tạo vận tốc rất cao (`100–700 ev/s`, 20 loại tài sản có giá biến động liên tục) dùng để thử thách khả năng chịu tải Kafka/Spark và F1-tuning ngưỡng `amount` theo từng tài sản; còn **Blockchain (Bitcoin)** có cấu trúc đồ thị chuyển tiền ví-tới-ví (`sender → receiver`) với nhiễu UTXO thật (sàn rút tiền hàng loạt, 37% tiền thừa tự trả) dùng để kiểm chứng 3 luật hành vi `burst`, `smurfing`, `relay`.
+
+**7. Nếu lúc bảo vệ mất Internet hoàn toàn thì hệ thống có trình diễn được không?**
+> **Trả lời:** Chạy bình thường ạ. Hệ thống có 3 tầng dự phòng: (1) phát lại dữ liệu thật đã lưu trong HDFS bằng `batch/replay.py --shift-to-now`, (2) phát lại file CSV cục bộ `data/paysim_sample.csv` qua `python -m ingestion --source paysim`, và (3) Dashboard tự chuyển sang chế độ `snapshot` từ `serving/snapshot.json` ngay cả khi chưa bật Docker.
+
+**8. Đồ án này xử lý dữ liệu thật hay dữ liệu giả?**
+> **Trả lời:** Là mô hình **lai có kiểm soát (Hybrid)**: ~98% là sự kiện trực tuyến thật 100% từ Binance và mạng Bitcoin toàn cầu (đã kiểm chứng soak test 1.32 triệu sự kiện trong 13+ giờ), trộn với ~2% chuỗi gian lận tổng hợp có nhãn chuẩn để đo được chất lượng phát hiện một cách định lượng.
 
 ---
 
-### Nhóm D — Batch Layer, HDFS, F1-Tuning & Chấm điểm
+### Nhóm B · Ingestion, WebSocket, UTXO & Fraud Injector (Câu 9–15)
 
-**19. Tại sao HDFS lưu Parquet theo `date/hour` bằng `event_time` chứ không phải giờ hệ thống lúc Spark ghi?**
-> **Trả lời:** Vì nếu Spark bị trễ hoặc đang phát lại dữ liệu cũ, dùng giờ hệ thống sẽ xếp lẫn sự kiện của ngày hôm qua vào thư mục hôm nay, làm sai lệch truy vấn thống kê theo giờ và phá hỏng `partition pruning` trong `batch/jobs.py:load_events()`.
+**9. Khi sàn Binance ngắt kết nối WebSocket (ví dụ giới hạn 24h) thì producer có bị chết không?**
+> **Trả lời:** Không ạ. `ingestion/sources/ws.py` bắt ngoại lệ mạng, tự xoay sang mirror dự phòng (`stream.binance.com:9443` ↔ `data-stream.binance.vision`), thử kết nối lại theo exponential backoff `1s → 2s → 4s → 8s → 16s → tối đa 30s`, bật `ping_interval=20` để phát hiện kết nối treo, và Docker còn đặt `restart: unless-stopped`.
 
-**20. Tại sao bỏ ngưỡng cố định `p99.5` để chuyển sang F1-tuning trên `[0.99..0.9999]`?**
-> **Trả lời:** Thực nghiệm trên 233,239 sự kiện thật trong HDFS cho thấy khối lượng giao dịch crypto có đuôi rất dày: mức `p99.5` cố định gây **1,156 cảnh báo giả trong 1 giờ** (Precision tụt còn `56.1%`). Khi chấm F1 từng ứng viên trên mỗi `asset` riêng biệt, các cặp thanh khoản lớn tự chọn ngưỡng chặt hơn (`p99.95`/`p99.99`), đưa cảnh báo giả trên luồng live 15s từ `10 → 0` và nâng F1 tổng từ `85.8% → 96.7%`.
+**10. Trên Binance, tại sao `data["m"] == True` lại gán là `trade_sell`?**
+> **Trả lời:** Trong tài liệu Binance `@trade` stream, cờ `m` có nghĩa *"Is the buyer the market maker?"*. Khi người mua là **maker** (đặt lệnh giới hạn chờ sẵn trên sổ lệnh), thì người chủ động đẩy lệnh khớp vào sổ (taker) chính là **người bán** → gọi là `trade_sell`. Ngược lại `m == False` là `trade_buy`.
 
-**21. Giải thích cách tính Precision và Recall trong `LiveScore` (`streaming/metrics.py`).**
+**11. Một giao dịch Bitcoin có 10 đầu ra thì hệ thống tạo ra 1 hay 10 `Event`? Tại sao?**
+> **Trả lời:** Tạo tối đa **10 `Event`** (chính xác là 1 `Event` cho mỗi đầu ra có địa chỉ `addr`, bỏ qua đầu ra `OP_RETURN` không có địa chỉ), với `event_id = blockchain:<hash>:<n>`. Lý do là mô hình UTXO của Bitcoin có thể trả tiền cho nhiều người nhận khác nhau trong cùng 1 giao dịch; tách fan-out từng đầu ra cho phép các luật `amount`, `smurfing`, `relay` kiểm tra chính xác từng khoản chuyển tới từng ví nhận.
+
+**12. Giải thích cơ chế cân bằng tỷ lệ 4 kịch bản trong Fraud Injector.**
+> **Trả lời:** Vì một vụ `burst` phát trung bình 20 sự kiện còn `large_amount` chỉ phát 1 sự kiện, nếu chọn đều 25% số vụ thì `burst` sẽ chiếm >55% tổng sự kiện. Nhóm đặt trọng số chọn vụ việc `incident_weight = event_share / avg_events` (`0.25/1`, `0.35/20`, `0.25/10`, `0.15/5`) kết hợp bộ lập lịch cộng dồn tín chỉ (Deficit/Credit Round-Robin trong `injector.py:206–211`), bảo đảm tỷ lệ **số sự kiện** hội tụ đúng `burst 35%`, `large_amount 25%`, `smurfing 25%`, `rapid_relay 15%` ngay cả trong phiên chạy ngắn.
+
+**13. Vì sao trong `Event.__post_init__` lại có điều kiện `isinstance(self.timestamp, bool)`?**
+> **Trả lời:** Vì trong Python kiểu `bool` kế thừa từ `int` (`issubclass(bool, int) == True`), nên `isinstance(True, int)` trả về `True`. Nếu không chặn tường minh, một payload lỗi truyền `"timestamp": true` sẽ lọt qua bước kiểm tra và trở thành mốc `1 ms` năm 1970, làm hỏng phân vùng HDFS!
+
+**14. Tại sao `paysim.py` dùng `time.monotonic()` thay vì `time.sleep(1 / rate)`?**
+> **Trả lời:** Dùng `sleep(interval)` không trừ đi thời gian CPU đọc CSV và gửi Kafka nên tốc độ thực luôn chậm hơn `--rate` (trôi tốc độ). Cộng dồn mốc thời gian mục tiêu `next_at += 1/rate` bằng `time.monotonic()` tự bù thời gian xử lý và không bị lỗi nếu đồng hồ hệ thống (wall-clock) nhảy do đồng bộ NTP.
+
+**15. Tại sao dùng `asyncio` + `aiokafka` thay vì tạo nhiều thread Python?**
+> **Trả lời:** Công việc ở tầng Ingestion là **I/O-bound** (chờ gói tin WebSocket và chờ ACK mạng từ Kafka). `asyncio` xử lý hàng nghìn sự kiện/giây trên một event loop đơn luồng, tốn rất ít RAM (~40–50 MB/container), tránh chi phí context-switch và GIL của đa luồng Python.
+
+---
+
+### Nhóm C · Kafka KRaft, Partitioning, ISR & Định lý CAP (Câu 16–22)
+
+**16. Tại sao không đẩy thẳng từ Python WebSocket vào Spark Streaming mà phải qua Kafka?**
+> **Trả lời:** Kafka thực hiện 4 vai trò sống còn: (1) **tách biệt tốc độ** (decoupling & backpressure) khi Binance tăng đột biến lên 700 ev/s; (2) **phân phát đa tiêu thụ (fan-out)** cho phép cả `hdfs-sink` lẫn `speed-layer` cùng đọc 1 luồng duy nhất mà không phải mở gấp đôi kết nối WebSocket; (3) **lưu trữ bền vững có offset** làm nền tảng cho Checkpoint recovery của Spark; (4) **chia tải song song** theo partition cho nhiều Spark executor.
+
+**17. Giải thích hàm `partition_key(event)` trong `ingestion/producer.py`. Nếu dùng `sender` cho tất cả nguồn thì chuyện gì xảy ra?**
+> **Trả lời:** Nếu dùng `sender` cho Binance, vì chỉ có 20 cặp giao dịch mà riêng `BTCUSDT` và `ETHUSDT` đã chiếm ~57% lưu lượng, toàn bộ lưu lượng đó bị dồn vào 1–2 partition gây **partition skew** (1 executor quá tải, executor khác ngồi chơi). Tách nhánh: `binance → event_id` giúp rải đều tuyệt đối (`34.1% / 32.5% / 33.4%`), còn `blockchain / injector / paysim → sender` bảo đảm mọi giao dịch của cùng 1 ví đi vào đúng 1 partition theo đúng thứ tự thời gian.
+
+**18. Kafka KRaft khác gì Kafka + ZooKeeper? Cụm 3 broker chịu chết được tối đa bao nhiêu broker?**
+> **Trả lời:** KRaft thay thế ZooKeeper bằng giao thức đồng thuận Raft nhúng ngay trong các broker (`KAFKA_PROCESS_ROLES: broker,controller`). Theo nguyên lý Quorum $2f + 1$, cụm 3 broker chịu chết tối đa **$f = 1$ broker** (còn 2/3 controller vẫn đạt đa số bầu leader). Nếu chết 2/3 broker thì mất quorum, cụm khóa bầu leader để tránh split-brain.
+
+**19. Ở cấu hình HA (`3 brokers, RF=2, min.insync.replicas=2`), nếu 1 broker chết thì chuyện gì xảy ra với bên đọc và bên ghi? (CÂU HỎI BẪY CỰC ĐẮT!)**
 > **Trả lời:**
-> - **Precision tính ở mức cảnh báo (alert-level):** `TP / (TP + FP)`. Một cảnh báo là TP khi đa số sự kiện bên trong có `is_injected=True`.
-> - **Recall tính ở mức vụ việc (incident-level):** `len(incidents ∩ detected) / len(incidents)`. Một chuỗi `burst` 20 giao dịch chỉ tính là 1 vụ việc (`incident_key`); chỉ cần ít nhất 1 cảnh báo chứa sự kiện của vụ đó là tính đã phát hiện, tránh việc 1 vụ `burst` nặng gấp 20 lần 1 vụ `large_amount`.
+> - **Bên đọc (Spark `hdfs-sink` & `speed-layer`):** Không mất bất kỳ bản ghi nào đã commit, vì mỗi partition có 2 bản sao trên 2 broker khác nhau → bản sao còn sống được bầu làm leader và Spark đọc tiếp bình thường.
+> - **Bên ghi (Producer với `enable_idempotence=True` → `acks=all`):** Các partition bị ảnh hưởng lúc đó chỉ còn `ISR = 1 < min.insync.replicas = 2`, nên Kafka từ chối ghi tạm thời (`NotEnoughReplicas`) để **đảm bảo tính nhất quán tuyệt đối — không bao giờ ghi bản ghi đơn lẻ có nguy cơ mất (ưu tiên CP trong định lý CAP)**.
+> - **Nếu muốn vừa chịu chết 1 broker vừa KHÔNG gián đoạn ghi (High Availability + Zero Data Loss):** Chỉ cần tăng `KAFKA_REPLICATION_FACTOR=3` (giữ `min.insync.replicas=2`) trên cụm 3 broker — khi 1 broker chết vẫn còn `ISR = 2 >= 2`.
 
-**22. Khi Speed Layer restart thì `LiveScore` có mất không?**
-> **Trả lời:** Đúng là bộ đếm lũy kế trong RAM của `LiveScore` sẽ đếm lại từ thời điểm restart — nhóm ghi rõ điều này trong docstring và phần Limitations. Tuy nhiên, **offset Kafka và state cửa sổ được lưu bền trong HDFS checkpoint**, mọi cảnh báo đã phát đều nằm trong ES `alerts`, và số liệu lịch sử đầy đủ luôn được Batch Layer tính lại chính xác tuyệt đối từ kho HDFS Parquet.
+**20. `enable_idempotence=True` đảm bảo Exactly-Once ở phạm vi nào?**
+> **Trả lời:** Nó đảm bảo **Exactly-Once phía Producer trên từng Partition** (khử trùng bản ghi khi mạng lag làm producer tự gửi lại). Để đạt **End-to-End Effectively-Once** trên toàn pipeline, nhóm kết hợp thêm **HDFS Checkpoint** ở Spark (tránh mất dữ liệu khi Spark crash) và **Idempotent Upsert** theo `alert_id` / `doc_id` ở Elasticsearch (khử trùng khi Spark chạy lại micro-batch).
+
+**21. Vì sao trong `docker-compose.yml` đặt `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"`?**
+> **Trả lời:** Để chặn việc một client gõ nhầm tên topic vô tình tạo topic rác chỉ có 1 partition và `RF=1`. Thay vào đó, hàm `ensure_topic()` trong `ingestion/producer.py` chủ động tạo đúng topic `transactions` với số partition (`3` hoặc `6`) và hệ số nhân bản (`1` hoặc `2`) chuẩn hóa.
+
+**22. Tại sao đặt `linger_ms=20` trong `EventProducer`?**
+> **Trả lời:** Thay vì gửi từng gói TCP rời rạc cho từng sự kiện (tốn syscall và header mạng), producer gom các sự kiện trong 20 ms thành một batch rồi gửi 1 lần — tăng mạnh thông lượng mà chỉ đánh đổi độ trễ cực nhỏ (0.02 giây so với độ trễ p50 ~7–14 giây của cả pipeline).
 
 ---
 
-### Nhóm E — Serving, Kubernetes, Mở rộng & Chịu lỗi
+### Nhóm D · Spark Structured Streaming, Watermark, State Store & 4 Luật (Câu 23–32)
 
-**23. Tại sao chọn Grafana + Dashboard tự viết thay vì chỉ dùng Kibana?**
-> **Trả lời:** Kibana tiêu tốn >1 GB RAM riêng nó, rất nặng khi chạy cùng Kafka + HDFS + Spark + ES trên laptop 6–8 GB RAM. Dashboard tự viết (`serving/dashboard.py`, thuần Python stdlib) chỉ tốn ~30 MB RAM, giao diện tối giản tập trung đúng 4 nhóm thông số cốt lõi, còn Grafana (~180 MB RAM) được tự động cấu hình sẵn (provisioning) để đáp ứng công cụ giám sát chuẩn ngành.
+**23. Tại sao phải tách Speed Layer thành 4 Streaming Queries thay vì 1 query duy nhất?**
+> **Trả lời:** Vì 3 lý do kỹ thuật của Spark Structured Streaming:
+> 1. `window_alerts` dùng **`outputMode("update")`** để phát cảnh báo ngay lập tức (tránh chờ 5p cửa sổ + 2p watermark = 7 phút của `append` mode).
+> 2. `relay_alerts` (stream-stream self-join) **bắt buộc `outputMode("append")`** vì Spark không hỗ trợ `update` mode cho phép nối hai luồng.
+> 3. `amount_alerts` cần nạp lại bảng ngưỡng động `ThresholdCache` bên trong `foreachBatch` mỗi 5 phút mà không phải khởi động lại query. Ngoài ra, tách 4 query giúp mỗi luật có checkpoint và tiến độ độc lập.
 
-**24. Vì sao scale từ 1 core lên 6 cores tốc độ tăng `2.71×` chứ không phải `6×`?**
-> **Trả lời:** Theo định luật Amdahl, trên tập 40,000 sự kiện (chỉ mất 1.5–4 giây), phần thời gian cố định không song song hóa được (lập kế hoạch Catalyst, khởi tạo task Spark, thu gom kết quả về Driver, ghi/đọc Parquet nhỏ) chiếm một tỷ trọng đáng kể. Khi tải tăng lớn hơn (`80k` → hàng triệu sự kiện), phần chi phí cố định này được dàn trải nên thông lượng hiệu dụng tăng mạnh lên **`32,135 ev/s`** ở mức tải 8×.
+**24. Watermark 2 phút hoạt động thế nào? Nếu sự kiện xảy ra cách đây 3 phút mới tới Kafka thì sao?**
+> **Trả lời:** Spark lấy mốc `max_event_time` lớn nhất từng quan sát trừ đi 2 phút làm ngưỡng watermark $W$. Sự kiện đến trễ 3 phút có `event_time < W` nên sẽ bị loại bỏ khỏi cửa sổ stateful (`window`, `relay`) — đổi lại, Spark biết chắc các cửa sổ kết thúc trước $W$ không thay đổi nữa và **xóa chúng khỏi State Store**, bảo đảm Speed Layer chạy 24/7 không bao giờ bị tràn RAM (OOM). Lưu ý: dữ liệu trễ vẫn được `hdfs-sink` lưu đầy đủ xuống HDFS và được Batch Layer xử lý chính xác ở lượt chạy tiếp theo!
 
-**25. Chứng minh hệ thống chịu lỗi không mất dữ liệu (zero data loss) như thế nào?**
-> **Trả lời:** Nhóm kết hợp 3 lớp bảo vệ: (1) Kafka `RF=2` + `min.insync.replicas=2` + Producer `enable_idempotence=True`; (2) Spark Structured Streaming ghi offset đã xử lý vào **HDFS Checkpoint** (`offsets/` + `commits/`); (3) ghi Elasticsearch kiểu idempotent `upsert` theo `alert_id` và `doc_id`. Trong bài test crash-recovery thực tế (`scripts/benchmark_phase7.py`), khi ngắt đột ngột Spark giữa luồng ở sự kiện thứ 4,000 và để 8,000 sự kiện tiếp tục đổ vào, sau khi khởi động lại trên cùng checkpoint (2.47s), hệ thống xử lý đủ **`12,000 / 12,000`** sự kiện (`0` mất, `0` trùng) và khớp **`21 / 21`** cảnh báo.
+**25. Trong `relay_alerts`, nếu giao dịch `A` ở `10:00:00` và `B` ở `10:00:50` (cách nhau 50s ≤ 60s), nhưng `B` bị trễ mạng 1 phút 30 giây mới tới thì có khớp được không?**
+> **Trả lời:** **Có khớp được ạ!** Vì watermark là `2 phút` (> 1 phút 30 giây), nên ở thời điểm `10:02:20` thì $W = 10:00:20$. Bản ghi `B` có `event_time = 10:00:50 >= W` nên được nhận; và trong State Store của vế `a`, Spark chỉ xóa các bản ghi có `a_event_time < W - 60s = 09:59:20` nên bản ghi `A` (`10:00:00`) vẫn đang nằm trong State Store → phép nối khớp bình thường!
+
+**26. Tại sao trong `window_alerts` lại dùng `approx_count_distinct` thay vì `countDistinct`, và dùng `stddev_pop` thay vì `stddev_samp`?**
+> **Trả lời:**
+> - Exact `countDistinct` không được hỗ trợ trên streaming aggregation của Spark vì cần lưu toàn bộ danh sách giá trị duy nhất vào State Store gây bùng nổ bộ nhớ; `approx_count_distinct` dùng thuật toán **HyperLogLog++** với bộ nhớ O(1).
+> - `stddev_pop` chia cho $N$ nên luôn trả `0.0` khi nhóm mới có 1 sự kiện, tránh giá trị `NaN`/`null` của `stddev_samp` (chia $N - 1$).
+
+**27. Làm sao `burst` phân biệt được kẻ tấn công spam giao dịch với một giao dịch rút tiền hàng loạt của sàn Bitcoin?**
+> **Trả lời:** Giao dịch batch payout của sàn trên Bitcoin có 30–100 đầu ra nhưng tất cả được sinh từ **cùng 1 giao dịch gốc nên có cùng 1 `timestamp`** (`n_times = 1`). Luật `burst` yêu cầu đồng thời `n_events >= 15` **VÀ** `n_times >= 5` (tối thiểu 5 mốc thời gian khác nhau), loại sạch giao dịch rút hàng loạt của sàn và đạt **100% Precision** thực nghiệm!
+
+**28. Vì sao `smurfing` dùng `CV = std / avg <= 0.10` thay vì dùng độ lệch chuẩn `std <= 0.01`?**
+> **Trả lời:** Vì `std` phụ thuộc đơn vị tiền tệ (`0.01 BTC` khác hoàn toàn `0.01 VND` hay `0.01 USD`). Hệ số biến thiên `CV = σ / μ` là đại lượng **không thứ nguyên (scale-invariant)**, đo chính xác mức độ "chia nhỏ các khoản gần bằng nhau" bất kể quy mô giao dịch là 0.09 BTC hay 9,000 USD. Đồng thời nhóm bọc `when(avg_amount > 0, ...)` để chống chia cho 0 khi gặp giao dịch bụi 0 BTC.
+
+**29. Trong `relay_alerts`, vì sao phải thêm điều kiện `sender != receiver` và `b_receiver != a_sender`?**
+> **Trả lời:** Thực nghiệm trên mạng Bitcoin cho thấy **~37% đầu ra là tiền thừa trả về chính địa chỉ ví gửi** (`sender == receiver`). Không lọc điều kiện này sẽ khiến 1 giao dịch bình thường tự nối với chính ví gửi gây bão cảnh báo giả. Còn `b_receiver != a_sender` loại bỏ các giao dịch chuyển qua-lại (ping-pong) giữa 2 ví, chỉ giữ chuỗi chuyển tiếp sang ví thứ 3 (`A → B → C`).
+
+**30. Giải thích cách `alert_id` chống trùng lặp cửa sổ trượt và cách `upsert_only` giữ nguyên `latency_ms`.**
+> **Trả lời:** Cửa sổ 5 phút trượt mỗi 1 phút khiến 1 chuỗi `burst` nằm trong 5 cửa sổ chồng lấn. Nhóm băm `alert_id = sha1(rule | entity | first_event_ms)` (bỏ `window_start`) nên cả 5 cửa sổ sinh ra đúng **1 `alert_id`**. Khi `AlertSink` ghi vào ES bằng `update` + `upsert` với `upsert_only=("detected_at", "latency_ms")`, lần đầu tiên ES chèn đủ mọi trường; các lần cập nhật sau ES chỉ tăng `n_events` và `amount_total`, giữ nguyên mốc `detected_at` và `latency_ms` của lần phát hiện đầu tiên.
+
+**31. Tại sao phải chỉnh `--shuffle-partitions 4` (Dev) / `6` (HA) thay vì để mặc định `200` của Spark?**
+> **Trả lời:** Mặc định `200` phù hợp cho job batch terabyte trên cụm lớn. Với streaming micro-batch 10 giây trên 2–4 core, `200` partition tạo ra 200 task li ti và 200 state store file trên HDFS ở mỗi micro-batch, gây overhead lập lịch cực lớn và làm tăng độ trễ gấp nhiều lần. Đặt `4–6` partition vừa khớp số core giúp micro-batch chạy gọn dưới 1–2 giây.
+
+**32. Tại sao dùng `F.broadcast(thresholds)` trong `amount_alerts`?**
+> **Trả lời:** Bảng ngưỡng chỉ có ~22 dòng (~2 KB). Bọc `broadcast()` ép Spark gửi bản sao bảng nhỏ này thẳng xuống RAM mỗi Executor để chạy **BroadcastHashJoin**, loại bỏ hoàn toàn bước Shuffle dữ liệu luồng giao dịch qua mạng!
+
+---
+
+### Nhóm E · HDFS, Parquet, Batch Layer, F1-Tuning & Replay (Câu 33–38)
+
+**33. Tại sao lưu HDFS dạng Parquet phân vùng `date/hour` theo `event_time` (UTC) mà không dùng JSON hoặc giờ hệ thống?**
+> **Trả lời:**
+> - **Parquet vs JSON:** Parquet lưu theo cột và nén Snappy nên nhẹ hơn nhiều lần, hỗ trợ **Column Pruning** (chỉ đọc đúng cột cần dùng) và **Predicate Pushdown** (bỏ qua Row Group ngoài khoảng thời gian).
+> - **`event_time` UTC vs giờ hệ thống:** Nếu phát lại dữ liệu cũ hoặc hệ thống bị trễ, dùng giờ hệ thống sẽ nhét nhầm giao dịch hôm qua vào thư mục hôm nay, làm sai lệch báo cáo theo giờ và phá hỏng **Partition Pruning** trong `batch/jobs.py:load_events()`.
+
+**34. Bài toán "Small Files" trên HDFS là gì và nhóm xử lý thế nào?**
+> **Trả lời:** HDFS NameNode lưu metadata của mọi file và block trong RAM (~150 bytes/object). Nếu streaming sink ghi mỗi 1 giây, một ngày sẽ sinh hàng trăm nghìn file vài KB gây đầy RAM NameNode và chậm lúc đọc Batch. Nhóm giảm thiểu bằng cách đặt trigger `hdfs-sink` là **`30 seconds`** (`maxOffsetsPerTrigger=200,000`), gom hàng nghìn sự kiện vào mỗi file Parquet; ở quy mô production có thể thêm job compaction gộp file cuối ngày.
+
+**35. Tại sao bỏ ngưỡng cố định `p99.5` để chuyển sang F1-tuning trên `[0.99, 0.995, 0.999, 0.9995, 0.9999]`?**
+> **Trả lời:** Khối lượng giao dịch crypto có phân bố đuôi rất nặng (heavy-tailed). Thực nghiệm trên 233,239 sự kiện trong HDFS cho thấy ngưỡng `p99.5` cố định sinh **1,156 cảnh báo giả trong 1 giờ** (Precision còn `56.1%`). Khi chấm F1 từng ứng viên trên từng `asset` riêng biệt (chỉ lấy phân vị từ giao dịch sạch `~is_injected`, nếu hòa ưu tiên ngưỡng cao hơn), cảnh báo giả trên luồng live 15s giảm từ **`10 → 0`** và F1 tổng tăng từ **`85.8% → 96.7%`**.
+
+**36. Tại sao độ chính xác (Precision / Recall) giữa Speed Layer (`LiveScore`) và Batch Layer (`batch_view`) có thể hơi lệch nhau một chút?**
+> **Trả lời:** Có 3 nguyên nhân hoàn toàn tự nhiên của kiến trúc Lambda:
+> 1. **Phạm vi thời gian:** `LiveScore` cộng dồn trong RAM từ lúc bật job Speed Layer, còn Batch Layer tính trên cửa sổ tròn 24 giờ từ kho HDFS.
+> 2. **Dữ liệu trễ quá Watermark:** Sự kiện trễ quá 2 phút bị Speed Layer bỏ qua nhưng vẫn nằm trong HDFS nên Batch Layer tính đủ.
+> 3. **Cập nhật ngưỡng:** Batch Layer đánh giá bằng bộ ngưỡng F1 mới nhất vừa tính xong, trong khi Speed Layer có thể đang chạy bộ ngưỡng trước đó (tối đa 5 phút trễ trước khi `ThresholdCache` nạp lại).
+
+**37. Khi chạy `batch/replay.py`, tại sao bắt buộc phải có cờ `--shift-to-now` nếu muốn đẩy dữ liệu cũ vào Speed Layer?**
+> **Trả lời:** Vì Speed Layer chạy Watermark 2 phút dựa trên `event_time`. Nếu phát lại dữ liệu từ hôm qua mà giữ nguyên `timestamp` cũ, `event_time` nhỏ hơn mốc watermark hiện tại rất xa → Spark sẽ loại bỏ toàn bộ ở các luật có trạng thái (`window_alerts`, `relay_alerts`). Cờ `--shift-to-now` cộng bù `now - max(timestamp)` và gắn hậu tố `#replay-<run>` vào `event_id` để Speed Layer coi đó là luồng tươi mới.
+
+**38. Tại sao `batch/run.py` vừa ghi bảng ngưỡng lên Elasticsearch vừa ghi append xuống HDFS `/pigdata/thresholds`?**
+> **Trả lời:** Elasticsearch index `thresholds` ghi đè theo `_id = asset` để Speed Layer và Dashboard đọc tức thời bộ ngưỡng **hiện hành**; còn HDFS `/pigdata/thresholds` ghi nối đuôi kèm `run_at` để lưu **lịch sử kiểm toán (audit trail)** xem ngưỡng của `BTCUSDT` thay đổi ra sao qua từng giờ/ngày biến động thị trường.
+
+---
+
+### Nhóm F · Elasticsearch, Dashboard, Kubernetes, Mở rộng & Chịu lỗi (Câu 39–45)
+
+**39. Tại sao trong `serving/es.py` phải khai báo explicit mapping `keyword` thay vì để Elasticsearch tự suy diễn kiểu dữ liệu?**
+> **Trả lời:** Mặc định ES tạo kiểu `text` (dùng Inverted Index tách từ) cho mọi chuỗi mới. Khi chạy aggregation `terms` (tìm Top ví gian lận, đếm theo `rule`, theo `source`) hoặc `sort`, ES cần cấu trúc **Doc Values** của kiểu `keyword`. Explicit mapping đảm bảo tốc độ aggregation mili-giây và đúng định dạng `epoch_millis` cho cột thời gian.
+
+**40. Tại sao không dùng Kibana mà lại viết riêng Dashboard (`serving/dashboard.py`) kết hợp Grafana?**
+> **Trả lời:** Kibana rất nặng (>1 GB RAM), dễ làm quá tải máy cá nhân 6–8 GB RAM khi chạy chung với Kafka + HDFS + Spark + ES. Dashboard tự xây dựng thuần Python stdlib chỉ ngốn ~30 MB RAM, tối giản, ít chữ, tập trung đúng 4 khối thông số giám sát gian lận (đạt 0 lỗi trên `impeccable detect`), đồng thời vẫn tích hợp **Grafana auto-provisioned** (~180 MB RAM) để đáp ứng chuẩn công cụ observability công nghiệp.
+
+**41. Trên Kubernetes, tại sao Kafka & HDFS dùng `StatefulSet`, Spark Worker dùng `Deployment`, còn Batch Layer dùng `CronJob`?**
+> **Trả lời:**
+> - **Kafka & HDFS có trạng thái đĩa và cần định danh mạng cố định** (`kafka-0.kafka-headless...`, ổ PVC gắn riêng từng pod) → dùng `StatefulSet` + `Headless Service`.
+> - **Spark Worker, Producers, Dashboard là stateless** (tắt bật thay thế tự do, dễ tăng `replicas`) → dùng `Deployment` kèm `PodDisruptionBudget (minAvailable: 1)` và `podAntiAffinity`.
+> - **Batch Layer chỉ chạy định kỳ 1 tiếng/lần** → dùng `CronJob` (`0 * * * *`, `concurrencyPolicy: Forbid`) để không giữ RAM lãng phí suốt 58 phút nhàn rỗi.
+
+**42. Tại sao tăng từ 1 core lên 6 cores (gấp 6 lần) nhưng thông lượng tăng `2.71×` chứ không phải `6×`?**
+> **Trả lời:** Theo **Định luật Amdahl** ($S(p) = \frac{1}{(1 - f) + f / p}$), trên tập 40,000 sự kiện (chỉ mất 1.5–4 giây), phần công việc tuần tự không song song hóa được (Catalyst lên kế hoạch truy vấn, phân phối task, gom kết quả về Driver, I/O metadata Parquet) chiếm một tỷ lệ cố định đáng kể. Khi nâng tải lên lớn hơn (`80,000` sự kiện ở mức `8×`), chi phí cố định được dàn trải nên thông lượng hiệu dụng tăng mạnh lên **`32,135 ev/s`**.
+
+**43. Hệ thống chứng minh "Zero Data Loss" (không mất dữ liệu khi gặp sự cố) như thế nào?**
+> **Trả lời:** Nhờ 3 lớp kết hợp: (1) Kafka `RF=2` + `min.insync.replicas=2` + Producer idempotent; (2) Spark Structured Streaming ghi Write-Ahead Log offset vào **HDFS Checkpoint** (`offsets/` + `commits/`); (3) ghi Elasticsearch bằng idempotent `upsert` theo `alert_id`/`doc_id`. Trong thí nghiệm thực tế `scripts/benchmark_phase7.py`, nhóm dừng đột ngột Spark sau 4,000 sự kiện trong khi 8,000 sự kiện tiếp tục đổ vào; khi khởi động lại trên cùng checkpoint (phục hồi trong **`2.47s`**), hệ thống thu đủ **`12,000 / 12,000`** sự kiện duy nhất (`0` mất, `0` trùng) và khớp tuyệt đối **`21 / 21`** cảnh báo.
+
+**44. Nếu Spark Driver bị chết thì điều gì xảy ra với `LiveScore` và với dữ liệu?**
+> **Trả lời:** Vì `LiveScore` nằm trong RAM của Spark Driver nên bộ đếm lũy kế tức thời của phiên chạy mới sẽ đếm lại từ 0. Tuy nhiên: (1) **không mất dữ liệu hay cảnh báo** vì Kafka offset & state cửa sổ nằm bền trên HDFS Checkpoint và cảnh báo đã lưu trong ES `alerts`; (2) Docker (`restart: unless-stopped`) hoặc Kubernetes (`Deployment replicas: 1`) tự khởi động lại pod ngay; (3) Batch Layer luôn tính lại toàn bộ chỉ số lịch sử chính xác tuyệt đối từ kho HDFS Parquet.
+
+**45. Nếu muốn mở rộng đồ án này lên mức Production của một ngân hàng / sàn giao dịch thật (100,000 ev/s), nhóm sẽ nâng cấp những gì?**
+> **Trả lời:** Giữ nguyên hoàn toàn kiến trúc 6 chặng, chỉ cần 5 nâng cấp cấu hình/hạ tầng:
+> 1. Chuyển Kafka sang `deploy/k8s/operators/strimzi-kafka.yaml` với `RF=3, min.insync.replicas=2` và tăng số partition lên `32–64`.
+> 2. Bật **RocksDB State Store** cho Spark Structured Streaming để quản lý state cửa sổ trượt kích thước nhiều GB ngoài JVM heap (tránh GC pause).
+> 3. Bổ sung **Schema Registry (Avro/Protobuf)** thay JSON để giảm 40–60% băng thông Kafka và quản lý tiến hóa schema.
+> 4. Gắn thêm **Online ML Scoring** (ví dụ mô hình GBDT/Autoencoder huấn luyện trên Batch Layer, xuất ONNX/Spark MLlib rồi chạy song song như Query thứ 5 trong Speed Layer).
+> 5. Bật bảo mật đầy đủ: Kafka SASL/TLS, Elasticsearch X-Pack TLS/RBAC, và hệ thống cảnh báo đẩy (Slack/PagerDuty/Webhook) nối từ index `alerts`.
