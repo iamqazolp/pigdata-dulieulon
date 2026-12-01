@@ -888,7 +888,28 @@ docker compose up -d --build
 | `1 min` (`1m`) | Phút | `streaming/rules.py:54` | Bước trượt (`slide = "1 minute"`) của cửa sổ `burst`/`smurfing` |
 | `2 min` (`2m`) | Phút | `streaming/job.py:39` | Watermark (`--watermark "2 minutes"`): chấp nhận sự kiện trễ tới 2 phút rồi dọn RAM State Store |
 | **`5 min` (`5m = 300s`)** | **Phút** | `streaming/job.py:40` & `rules.py:53` | Dùng ở **2 nơi**: (1) `ThresholdCache` nạp lại ngưỡng từ ES mỗi **300 giây** (`12` request/giờ thay vì spam ES mỗi 10s, trong khi Batch chạy 1h/lần); (2) độ rộng cửa sổ trượt **`5 minutes`** của `burst` và `smurfing` |
+| `15 min` (`900s`) | Phút | `streaming/job.py:42` | `ModelCache` nạp lại mô hình Spark MLlib từ HDFS `/pigdata/models/fraud_ml` mỗi 15 phút không cần restart luồng |
 | `1 hour` (`3600s`) | Giờ | `batch/run.py:32` & `jobs.yaml:85` | Chu kỳ chạy Batch Layer (`--every 3600` / CronJob `0 * * * *`) trên lát cắt 24 giờ gần nhất |
+
+### 4.5. So sánh Chọn Công nghệ, 4 Hạn chế Trung thực & 4 Bẫy Nhân quả (What-If)
+
+**A. Tại sao chọn công nghệ này mà không chọn cái khác?**
+- **Spark Streaming vs Flink:** Dùng chung đúng 1 bộ máy & 1 ngôn ngữ PySpark cho Speed, Batch và MLlib (dùng chung `schema.py` & `rules.py`). Bài toán giám sát chấp nhận Near Real-time (`7–14s`), không cần nuôi 2 hệ thống tách biệt.
+- **Lambda vs Kappa:** HDFS Parquet lưu cột bất biến siêu gọn phục vụ F1-tuning 24h, huấn luyện MLlib và Replay — không bắt Kafka giữ dữ liệu lịch sử dài ngày.
+- **RandomForest / GBT (MLlib) vs Deep Learning (LSTM):** Dữ liệu dạng bảng 11 đặc trưng mất cân bằng 2%: cây quyết định huấn luyện vài giây trên CPU, giải thích được Feature Importance, không cần GPU và nhúng thẳng vào Spark JVM.
+- **Hybrid (Rule + MLlib) vs Chỉ Luật / Chỉ AI:** Luật giữ Precision `98.1%` & dễ giải trình; MLlib bịt ca lách ngưỡng đẩy Recall lên `100%`.
+
+**B. 4 Hạn chế trung thực (chủ động nói trước để ghi điểm với hội đồng):**
+1. **Nhãn gian lận được tiêm giả lập (`Fraud Injector ~2%`):** Vì Binance/Bitcoin công khai không có nhãn gian lận thật; hướng mở rộng là thêm vòng chuyên viên duyệt (Human-in-the-loop) tích lũy nhãn thật.
+2. **Cold Start của MLlib ở lần chạy đầu tiên:** Khi HDFS chưa có dữ liệu để Batch chạy lần 1, Speed Layer tự động chạy an toàn bằng 4 luật cứng và tự bật Query #5 (`ml`) ngay khi có mô hình đầu tiên.
+3. **Bản Dev laptop dùng 1 Broker (`RF=1`):** Tối ưu để chạy trọn 15 container trên 6 GB RAM; chịu lỗi đa node được tách sẵn ở `docker-compose.ha.yml` (3 broker KRaft) và `deploy/k8s/base` (K3s 3 nodes).
+4. **Độ trễ mức giây (`7.1–14.2s`) do trigger `10s`:** Phù hợp giám sát cảnh báo Near Real-time; nếu cần chặn thanh toán thẻ dưới `100ms` (inline blocking) cần Flink và cụm lớn hơn.
+
+**C. 4 Câu hỏi Nhân quả ("Nếu sửa X thì sao?"):**
+- **Hạ trigger từ `10s → 1s`?** Trễ giảm còn `~1–2s`, nhưng 5 queries tạo gấp 10 lần file checkpoint nhỏ trên HDFS (bài toán Small Files cho NameNode) và tốn CPU cho micro-batch rỗng.
+- **Xóa Watermark `2 phút`?** Spark không bao giờ dám xóa State Store cũ → RAM phình dần rồi chết OOM sau vài giờ.
+- **Đưa `source` / `is_injected` vào 11 đặc trưng MLlib?** Rò rỉ đáp án (Data Leakage): điểm ảo 100% lúc thi nhưng vô dụng ngoài đời (`tests/test_ml.py` chặn cứng).
+- **Tắt Broker 3 trên cụm 3 broker HA?** Với `RF=2, min.ISR=2` (CP): 0 mất tin, đọc bình thường, ghi tạm dừng ở P2 (ISR=1<2). Nâng lên `RF=3` giúp vừa 0 mất tin vừa ghi liên tục.
 
 ---
 
