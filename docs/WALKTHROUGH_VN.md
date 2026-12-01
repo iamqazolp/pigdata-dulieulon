@@ -81,13 +81,55 @@ flowchart LR
 
 **Nếu chỉ có 30 giây để mở bài trước giảng viên, hãy nói đúng 4 câu này:**
 1. **Dữ liệu đầu vào:** Hệ thống trộn ~98% giao dịch tài chính thời gian thực từ **Binance WebSocket** (20 cặp USDT) và **Bitcoin Mempool** (Blockchain.info) với ~2% giao dịch gian lận có nhãn (`is_injected=true`) do **Fraud Injector** sinh theo 4 kịch bản, chuẩn hóa về chung **1 schema 10 trường** trước khi đưa vào **Apache Kafka 4.3 KRaft**.
-2. **Hai nhánh Lambda đọc độc lập từ Kafka:** Nhánh **Batch** dùng `hdfs-sink` lưu toàn bộ dữ liệu gốc bất biến xuống **HDFS dạng Parquet** phân vùng `date/hour` (UTC); mỗi giờ `batch-layer` chạy lại để tính thống kê, đánh giá lịch sử và **tối ưu ngưỡng số tiền theo F1** cho từng tài sản.
-3. **Nhánh Speed Layer:** Chạy **4 Spark Structured Streaming queries song song** (mỗi query có checkpoint HDFS riêng, watermark 2 phút) dùng **chung bộ luật `streaming/rules.py`** với Batch Layer, tự nạp ngưỡng mới từ Elasticsearch mỗi 5 phút (`ThresholdCache`) và tính trực tuyến `Precision / Recall / F1` (`LiveScore`).
-4. **Tầng Serving & Hạ tầng:** Toàn bộ cảnh báo, chỉ số, góc nhìn realtime/batch và ngưỡng được phục vụ qua **5 index Elasticsearch**, hiển thị trên **PigData Dashboard tối giản** (`:3000`, đã kiểm định `impeccable detect` đạt 0 lỗi) cùng **Grafana auto-provisioned** (`:3001`); toàn cụm triển khai được trên cả **Docker Compose Dev/HA** và **Kubernetes (K3s + Operators)**.
+2. **Hai nhánh Lambda đọc độc lập từ Kafka:** Nhánh **Batch** dùng `hdfs-sink` lưu toàn bộ dữ liệu gốc bất biến xuống **HDFS dạng Parquet** phân vùng `date/hour` (UTC); mỗi giờ `batch-layer` chạy lại để tính thống kê, đánh giá lịch sử, **tối ưu ngưỡng số tiền theo F1** cho từng tài sản và **huấn luyện mô hình Spark MLlib (`RandomForest` / `GBT`)** lưu xuống HDFS `/pigdata/models/fraud_ml`.
+3. **Nhánh Speed Layer (Hybrid Rule + MLlib):** Chạy **5 Spark Structured Streaming queries song song** (`amount`, `window`, `relay`, `ml`, `traffic` — mỗi query có checkpoint HDFS riêng, watermark 2 phút), tự nạp lại ngưỡng F1 từ ES mỗi **5 phút** (`ThresholdCache`) và nạp lại mô hình MLlib từ HDFS mỗi **15 phút** (`ModelCache`), tính trực tuyến `Precision / Recall / F1` (`LiveScore`).
+4. **Tầng Serving & Hạ tầng:** Toàn bộ cảnh báo, chỉ số, góc nhìn realtime/batch, kết quả ML và ngưỡng được phục vụ qua **5 index Elasticsearch**, hiển thị trên **PigData Dashboard tối giản** (`:3000`) cùng **Grafana auto-provisioned** (`:3001`); toàn cụm triển khai được trên cả **Docker Compose Dev/HA** và **Kubernetes (K3s + Operators)**.
 
 ---
 
-### 1.2. Bản đồ Toàn bộ 14 Service trong `docker-compose.yml` (+ Overlay `docker-compose.ha.yml`)
+### 1.2. Kiến trúc Nội bộ Hệ thống: Ai Chạy Ở Đâu, Nói Chuyện Qua Gì?
+
+Trước khi đọc bất kỳ dòng code nào, hãy nắm chắc **3 lát cắt kiến trúc** (vật lý, Spark nội bộ, và lưu trữ):
+
+1. **Bên trong cụm Spark (`spark-master` ↔ `spark-worker` ↔ 3 container job):**
+   - Trong `docker-compose.yml`, 3 container `hdfs-sink`, `speed-layer`, `batch-layer` **KHÔNG tự xử lý dữ liệu nặng** — chúng đóng vai trò **Spark Driver** (chứa logic Python điều phối, `LiveScore`, `ThresholdCache`, `ModelCache`, `AlertSink`), gửi kế hoạch truy vấn tới **`spark-master:7077`**.
+   - **`spark-worker`** (`4 cores / 3 GB RAM`) mở các **Executor JVM** thực thi song song việc đọc Kafka, giải mã JSON, `groupBy` cửa sổ trượt, `self-join`, và chạy `PipelineModel.transform()` của MLlib.
+   - Spark Structured Streaming **KHÔNG xử lý từng bản tin rời rạc** mà chạy theo vòng lặp **Micro-Batch**: cứ mỗi **10 giây** (`speed-layer`) hoặc **30 giây** (`hdfs-sink`), Driver hỏi Kafka dải offset mới (tối đa `50,000` hoặc `200,000` bản ghi), giao cho Executor xử lý song song thành 1 bảng nhỏ, ghi kết quả xuống ES/HDFS, rồi ghi sổ Checkpoint (`offsets/` + `commits/`).
+2. **Kiến trúc 3 Kho Lưu trữ (Data Architecture):**
+   - **Kafka (`transactions`):** Là băng chuyền bền vững lưu các bản tin theo số thứ tự **Offset (`0, 1, 2...`)** trên 3 (Dev) hoặc 6 (HA/K8s) Partition. `hdfs-sink` và `speed-layer` có **con trỏ offset độc lập** (lưu trong checkpoint HDFS riêng) nên đọc song song cùng 1 luồng mà không bao giờ tranh mất dữ liệu của nhau.
+   - **HDFS (`hdfs://namenode:8020`):** Cây thư mục bất biến gồm 4 nhánh chính:
+     - `/pigdata/events/date=yyyy-MM-dd/hour=H/*.parquet`: Kho dữ liệu gốc (Master Dataset).
+     - `/pigdata/checkpoints/hdfs_sink/` và `/pigdata/checkpoints/speed/{amount,window,relay,ml,traffic}/`: Sổ tay vị trí offset & state phục hồi khi crash.
+     - `/pigdata/thresholds/`: Lịch sử kiểm toán biến động ngưỡng F1 theo thời gian.
+     - `/pigdata/models/fraud_ml/`: Mô hình Spark MLlib `PipelineModel` mới nhất do Batch Layer xuất ra.
+   - **Elasticsearch (`http://elasticsearch:9200` — 5 index):**
+     - `alerts` (`_id = alert_id`): Speed Layer ghi (upsert giữ `detected_at`), Dashboard/Grafana đọc.
+     - `metrics` (`_id` tự sinh): `traffic_batch` ghi snapshot `LiveScore` + TPS mỗi 10s, Dashboard/Grafana đọc.
+     - `realtime_view` (`_id = "{batch_id}:{source}"`): `traffic_batch` ghi lưu lượng theo nguồn, Dashboard đọc.
+     - `batch_view` (`_id = "{kind}:{hour}:{key}"`): Batch Layer ghi `hourly_volume`, `rule_eval`, `pattern_rate`, `ml_eval`.
+     - `thresholds` (`_id = asset`): Batch Layer ghi đè mỗi 1 giờ, **Speed Layer đọc lại mỗi 5 phút** (vòng phản hồi #1).
+3. **Hai vòng phản hồi kín từ Batch về Speed (Closed-Loop Lambda):**
+   - **Vòng 1 (mỗi 5 phút = 300s):** `batch/run.py` tối ưu ngưỡng F1 → ES `thresholds` → `ThresholdCache` trong `speed-layer` nạp lại cho luật `amount` và đặc trưng `amount_to_threshold_ratio`.
+   - **Vòng 2 (mỗi 15 phút = 900s):** `batch/run.py` huấn luyện `RandomForest` / `GBT` → HDFS `/pigdata/models/fraud_ml` → `ModelCache` trong `speed-layer` nạp lại cho Query thứ 5 (`ml`).
+
+---
+
+### 1.3. Từ điển "Giải ngố" 8 Chi tiết Nhỏ Dễ Làm Mất Gốc
+
+Những thuật ngữ tưởng nhỏ nhưng nếu hiểu bản chất bằng phép tính đơn giản dưới đây, bạn sẽ thấy toàn bộ hệ thống cực kỳ hợp lý:
+
+1. **`5m` trên slide KHÔNG PHẢI `5ms`:** `5m` = **5 phút (`300 giây`)** — là chu kỳ nạp ngưỡng từ ES (`ThresholdCache`) và độ rộng cửa sổ trượt `5m/1m`. Toàn bộ code không có tham số nào là `5ms` (các mốc mili-giây thật chỉ là `0ms` smurfing, `20ms` Kafka `linger_ms`, `50–300ms` burst, `200–800ms` relay).
+2. **`p99.5` là gì và vì sao gây đúng ~1,156 cảnh báo giả?** Phân vị `p99.5` là mốc lớn hơn 99.5% giao dịch bình thường — nghĩa là cứ 1,000 giao dịch **hợp lệ 100%** vẫn có **5 giao dịch** (0.5%) vượt ngưỡng! Với `233,239` sự kiện/giờ trong HDFS: $233{,}239 \times 0.5\% \approx 1{,}166$ cảnh báo giả! Vì thế bắt buộc phải chấm F1 trên `[0.99, 0.995, 0.999, 0.9995, 0.9999]` để tự đẩy lên `p99.99` (chỉ còn 0.01% đuôi) trên các cặp thanh khoản lớn.
+3. **Tại sao cửa sổ trượt dài `5 phút` mà chỉ `7 giây` đã báo động?** Vì `window_alerts` chạy ở chế độ **`outputMode("update")`**. Cứ mỗi micro-batch 10 giây, Spark cập nhật tổng số giao dịch đang có trong cửa sổ hiện tại; ngay giây thứ 7 khi ví gian lận vừa bắn đủ `15` giao dịch, Spark phát cảnh báo **ngay lập tức** chứ không chờ hết 5 phút (chỉ có `append` mode mới phải chờ đóng cửa sổ 5p + watermark 2p = 7 phút!).
+4. **`CV = std / avg <= 0.10` (`smurfing`) hiểu nôm na thế nào?** Ví bình thường gửi các khoản rất khác nhau `[0.01, 5.0, 0.2, 12.0 BTC]` → trung bình `4.3`, độ lệch chuẩn `4.9` → `CV = 4.9 / 4.3 = 1.14` (rất lớn, bỏ qua). Ví `smurfing` cố tình chia đều `[0.088, 0.091, 0.087, 0.090 BTC]` → độ lệch chuẩn `0.0016`, trung bình `0.089` → `CV = 0.018 <= 0.10` → **BẮT NGAY!**
+5. **`Broadcast Join` khác gì `Shuffle Join`?** Để ghép bảng ngưỡng (`22 dòng`, ~2 KB) với 100,000 giao dịch trên 4 Executor: `Shuffle Join` phải băm và bắn cả 100,000 giao dịch qua mạng giữa các máy; còn `Broadcast Join` (`F.broadcast(thresholds)`) chỉ copy đúng 2 KB bảng ngưỡng gửi 1 lần xuống RAM từng Executor → **0 byte dữ liệu giao dịch phải đi qua mạng!**
+6. **Lưu theo Hàng (JSON) vs Lưu theo Cột (Parquet)?** File JSON lưu từng dòng liền nhau `{event_id, ts, source, sender, receiver, amount...}` → muốn tính trung bình cột `amount`, đĩa phải đọc toàn bộ 100% dung lượng file. Parquet xếp tất cả giá trị `amount` nằm liền kề thành 1 cột riêng → Spark chỉ đọc đúng cột `amount` (**Column Pruning**), đồng thời bỏ qua toàn bộ thư mục ngày cũ (**Partition Pruning**).
+7. **Tại sao Precision tính theo Cảnh báo, còn Recall tính theo Vụ việc?** Giả sử có 1 vụ `burst` (20 giao dịch) và 1 vụ `large_amount` (1 giao dịch). Nếu tính Recall theo từng giao dịch, bắt được `burst` nhưng lọt `large_amount` sẽ cho `20/21 = 95.2%` — gây ảo giác cao dù đã bỏ lọt **50% số vụ gian lận**! Tính Recall theo `incident_key` buộc mỗi vụ gian lận đều có trọng số đúng bằng 1 (`1/2 = 50%`).
+8. **Rule-Based và Machine Learning (Spark MLlib) khác nhau thế nào?** 4 luật cứng (`streaming/rules.py`) cực kỳ minh bạch và có Precision rất cao (`98.1%`), nhưng dễ bị lách nếu kẻ gian cố tình đi ngay dưới ngưỡng cứng (ví dụ bắn `13` giao dịch thay vì `15`, hay chuyển tiếp `93%` thay vì `95%`). Mô hình **Spark MLlib (`RandomForest`)** học tổ hợp cả **11 đặc trưng hành vi** nên tổng quát hóa bắt trọn cả các vụ cận biên (nâng Recall từ `89.4% → 100%`, F1 `93.5% → 95.8%`)! Chạy song song cả hai (Hybrid) cho kết quả vừa minh bạch vừa phủ kín.
+
+---
+
+### 1.4. Bản đồ Toàn bộ 15 Service trong `docker-compose.yml` (+ Overlay `docker-compose.ha.yml`)
 
 | # | Service | Image / Build | Port ngoài → trong | Giới hạn Tài nguyên | Phụ thuộc (`depends_on`) | Vai trò cụ thể |
 |---|---|---|---|---|---|---|
@@ -111,7 +153,7 @@ flowchart LR
 
 ---
 
-### 1.3. Bản đồ Toàn bộ Thư mục & File Mã nguồn
+### 1.5. Bản đồ Toàn bộ Thư mục & File Mã nguồn
 
 | Thư mục / File | Dòng code | Vai trò chính |
 |---|---|---|
@@ -602,7 +644,34 @@ Mỗi giờ (`--hours 24 --every 3600` ở Docker, hoặc `CronJob "0 * * * *"` 
 | `tests/test_es.py` | Mock HTTP server kiểm chứng `ensure_indices`, Bulk NDJSON, `upsert_only`, retry backoff trên 5xx và không retry 4xx |
 | `tests/test_serving.py` | Kiểm chứng `/api/overview`, `/api/health`, filter theo luật/cửa sổ thời gian, và chế độ `snapshot` fallback |
 | `tests/test_k8s_manifests.py` | Parse chặt toàn bộ YAML K8s base + operators (Ruby Psych), xác nhận StatefulSet/CronJob/PDB, JSON Grafana và cú pháp `bash -n setup-k3s.sh` |
-| `tests/test_benchmarks.py` | Kiểm chứng tính toàn vẹn số liệu `phase7_results.json` (`zero_data_loss == True`, cảnh báo bất biến) và sự tồn tại của biểu đồ SVG/PNG |
+| `tests/test_benchmarks.py` | Kiểm chứng tính toàn vẹn số liệu `phase7_results.json`, bộ render SVG biểu đồ mở rộng/chịu lỗi/MLlib và chaos recovery |
+| `tests/test_ml.py` | Kiểm chứng 11 đặc trưng không leakage, trích xuất hành vi (self-transfer, smurf CV, relay ratio/gap), huấn luyện/lưu/nạp `PipelineModel` và chấm điểm `ml_alerts` |
+
+---
+
+### 3.8. Tầng Machine Learning — Spark MLlib (`batch/ml.py` & Query #5 `ml`)
+
+Để khắc phục hạn chế "ngưỡng cứng dễ bị lách" của 4 luật Rule-Based, hệ thống tích hợp trọn vẹn vòng đời **Machine Learning trên Spark MLlib 4.3.0** xuyên suốt cả Batch Layer và Speed Layer:
+
+1. **11 đặc trưng hành vi thuần túy — Tuyệt đối không Data Leakage (`FEATURE_COLUMNS`, `batch/ml.py:39-51`):**
+   - **Quy tắc sống còn:** Tuyệt đối **CẤM** đưa `source`, `event_id`, `is_injected`, `fraud_pattern`, hay `incident_key` vào mô hình! (Nếu đưa `source`, mô hình sẽ "ăn gian" học ngay luật `if source == "injector" then fraud` đạt 100% giả tạo).
+   - 11 đặc trưng đều tính từ hành vi quan sát được:
+     - Nhóm giá trị: `log_amount`, `amount_to_threshold_ratio` (so với ngưỡng F1 từng tài sản, bất biến đơn vị BTC/USDT), `is_trade`.
+     - Nhóm cấu trúc ví & UTXO: `is_self_transfer` (`sender == receiver`, tự lọc 37% tiền thừa Bitcoin).
+     - Nhóm tần suất & chia nhỏ (chỉ tính trên `transfer`, bằng 0 với lệnh sàn): `sender_tx_count`, `sender_distinct_receivers`, `sender_distinct_times`, `sender_amount_cv` (chỉ tính khi `count >= 2` để ví 1 giao dịch không bị nhầm thành `CV = 0` giống `smurfing`!), `sender_amount_ratio`.
+     - Nhóm dây chuyền rửa tiền: `relay_in_ratio`, `relay_gap_s` (ghép giao dịch ra với giao dịch vào gần nhất trong 60 giây).
+2. **Huấn luyện nghiêm ngặt trên Batch Layer (`train_and_evaluate`, `batch/ml.py:242-345`):**
+   - **Cân bằng lớp (`_add_class_weights`):** Gắn trọng số lớp nghịch đảo `class_weight = min(neg / pos, 25.0)` để mô hình không bị lười dự đoán toàn bộ là `0` khi gian lận chỉ chiếm ~2–3.5%.
+   - **Chia 80/20 theo `incident_key` (Incident-Grouped Split):** Mọi sự kiện thuộc cùng 1 vụ gian lận rơi trọn vào tập Train hoặc tập Test, ngăn rò rỉ thông tin giữa 2 tập!
+   - Huấn luyện song song **`RandomForestClassifier`** (40 cây, độ sâu 7) và **`GBTClassifier`** (30 vòng, độ sâu 5), chọn mô hình có `(event_f1, auc_pr)` cao nhất, lưu `PipelineModel` xuống HDFS `/pigdata/models/fraud_ml` và ghi bản đánh giá so sánh lên ES `batch_view` (`kind: "ml_eval"`).
+3. **Thực nghiệm đối chiếu Rule-Based vs Spark MLlib (`scripts/benchmark_ml.py` — 25,002 sự kiện, 4,987 holdout / 47 vụ gồm cả biến thể cận biên):**
+   - **Rule-Based (4 luật cứng):** Precision **98.1%** (`1 FP`), Incident Recall `89.4%` (`42/47` vụ — bỏ lọt 5 vụ lách ngay dưới ngưỡng cứng như `burst` 12 tx hay `relay` 93%), F1 `93.5%`.
+   - **Spark MLlib `RandomForest`:** Precision `92.0%` (`12 FP`), Incident Recall **100.0%** (`47/47` vụ), F1 **95.8%**, AUC-ROC **99.95%**, AUC-PR **98.1%**.
+   - **Spark MLlib `GBTClassifier`:** Precision `92.0%`, Incident Recall **100.0%**, F1 **95.8%**, AUC-PR `96.2%`.
+   - **Hybrid (Rule OR ML):** Incident Recall **100.0%** (`47/47` vụ), kết hợp khả năng giải thích tức thì của Rule với độ phủ tổng quát của MLlib!
+4. **Chấm điểm thời gian thực trong Speed Layer (`streaming/job.py:52-69, 146-151`):**
+   - `ModelCache` nạp lại `PipelineModel` từ HDFS `/pigdata/models/fraud_ml` mỗi **15 phút (`900s`)** (nếu Batch chưa train lần đầu thì trả `None`, 4 luật kia vẫn chạy bình thường không hề bị ảnh hưởng).
+   - **Query #5 (`ml`)** chạy `ml_alerts()` chấm xác suất `fraud_prob >= 0.65`, phát cảnh báo chuẩn `rule = "ml"` vào chung ES `alerts` và cho phép lọc bằng nút **`ML`** trên Dashboard!
 
 ---
 
@@ -689,17 +758,19 @@ docker compose up -d --build
 
 ---
 
-## Phần 5 · Ngân hàng 46 Câu hỏi "Chống Sấy"
+## Phần 5 · Ngân hàng 52 Câu hỏi "Chống Sấy"
 
 *(Mỗi câu trình bày rõ **ý đồ câu hỏi** + **câu trả lời ngắn gọn, trúng trọng tâm**.)*
 
 ### Nhóm A · Bài toán, Dữ liệu & Kiến trúc Lambda (Câu 1–8)
 
 **1. Tại sao dùng Kiến trúc Lambda mà không dùng Kappa (chỉ giữ Streaming)?**
-> **Trả lời:** Speed Layer chỉ giữ trạng thái trong cửa sổ ngắn (5 phút) để phản hồi vài giây, nhưng bài toán cần phân tích lại toàn bộ lịch sử 24 giờ để tối ưu ngưỡng phân vị (`p99–p99.99`) theo F1 và đánh giá độ chính xác định kỳ. Kho HDFS Parquet kết hợp Batch Layer cho phép lưu trữ rẻ, bất biến và chạy lại bất kỳ lúc nào. Nhược điểm lớn nhất của Lambda truyền thống là phải viết 2 bộ code khác nhau — nhóm đã khắc phục hoàn toàn bằng cách **dùng chung duy nhất 1 module `streaming/rules.py`** cho cả hai tầng.
+> **Trả lời:** Speed Layer chỉ giữ trạng thái trong cửa sổ ngắn (5 phút) để phản hồi vài giây, nhưng bài toán cần phân tích lại toàn bộ lịch sử 24 giờ để tối ưu ngưỡng phân vị (`p99–p99.99`) theo F1, huấn luyện lại mô hình Spark MLlib (`RandomForest`/`GBT`) và đánh giá độ chính xác định kỳ. Kho HDFS Parquet kết hợp Batch Layer cho phép lưu trữ rẻ, bất biến và chạy lại bất kỳ lúc nào. Nhược điểm lớn nhất của Lambda truyền thống là phải viết 2 bộ code khác nhau — nhóm đã khắc phục hoàn toàn bằng cách **dùng chung duy nhất 1 module `streaming/rules.py` và 1 module `batch/ml.py`** cho cả hai tầng.
 
-**2. Sao chưa thấy huấn luyện Machine Learning mà đã có Precision, Recall, F1?**
-> **Trả lời:** Hệ thống phát hiện gian lận của nhóm thuộc dạng **Rule-Based theo thời gian thực** (4 luật trong `streaming/rules.py`), không có bước huấn luyện ML riêng. Mỗi cảnh báo luật bắn ra chính là dự đoán dương tính (`Positive`), đem đối chiếu với nhãn chuẩn `is_injected` của Fraud Injector để tính `TP / FP / FN → Precision / Recall / F1`. Nếu sau này mở rộng thêm mô hình ML (ví dụ Isolation Forest / GBDT), mô hình chỉ cần nối vào như Query thứ 5 trong Speed Layer mà không cần sửa kiến trúc.
+**2. Hệ thống phát hiện gian lận bằng luật cứng (Rule-Based) hay Machine Learning?**
+> **Trả lời:** Hệ thống dùng mô hình **lai (Hybrid: 4 Luật Spark + Spark MLlib)** chạy song song trong Speed Layer:
+> - **4 luật thời gian thực (`streaming/rules.py`):** `amount` (ngưỡng F1-tuned), `burst`, `smurfing`, `relay` — cho độ giải thích rõ ràng và Precision cực cao (`98.1%`).
+> - **Spark MLlib (`batch/ml.py`):** Batch Layer định kỳ huấn luyện `RandomForestClassifier` và `GBTClassifier` trên **11 đặc trưng hành vi không rò rỉ nhãn**, xuất `PipelineModel` thắng cuộc xuống HDFS `/pigdata/models/fraud_ml`; Speed Layer nạp lại mỗi 15 phút (`ModelCache`) chạy ở Query thứ 5 (`ml`) giúp bắt thêm các biến thể lách ngưỡng cứng (nâng Incident Recall từ `89.4% → 100%`, F1 `93.5% → 95.8%`). Cả hai đều được chấm `Precision / Recall / F1` trực tiếp so với nhãn chuẩn `is_injected`.
 
 **3. Có bị gian lận dữ liệu (Data Leakage) khi dùng cờ `is_injected` không?**
 > **Trả lời:** Không ạ. Trong `streaming/rules.py`, cả 4 luật chỉ lọc/tính toán thuần túy trên các trường quan sát được (`amount`, `timestamp`, `sender`, `receiver`, `type`, `price`), tuyệt đối không dùng `is_injected` hay `fraud_pattern` làm điều kiện phát hiện. Cờ `is_injected` chỉ dùng cho 2 mục đích hợp lệ: (1) đánh giá Precision/Recall/F1, và (2) trong `batch/jobs.py:fit_thresholds()` đóng vai trò tập lịch sử đã xác minh (tương đương case đã được đội kiểm toán ngân hàng gắn nhãn) để hiệu chỉnh ngưỡng.
@@ -875,3 +946,23 @@ docker compose up -d --build
 > **Trả lời:** Trước hết cần đính chính rõ đơn vị: trên slide là **`5m` = 5 phút (`5 minutes = 300 giây`), không phải `5ms` (5 mili-giây)**; trong toàn bộ code không có tham số nào là `5ms` (các mốc mili-giây thật chỉ là `linger_ms=20` của Kafka, `Δt=50–300ms` của `burst`, và `200–800ms` của `rapid_relay`). Con số **5 phút (`5m`)** xuất hiện ở 2 chỗ hoàn toàn có lý do kỹ thuật:
 > 1. **`ThresholdCache` reload ngưỡng mỗi `300s` (`streaming/job.py:40`):** Vì Batch Layer chỉ chạy lại 1 giờ/lần (`3600s`), nếu Speed Layer gọi Elasticsearch ở mỗi micro-batch 10 giây sẽ gây 360 truy vấn thừa/giờ; còn nếu cache hẳn 1 giờ thì ngưỡng mới sẽ bị trễ quá lâu mới có hiệu lực. Chu kỳ **5 phút** chỉ tốn 12 request cực nhẹ/giờ mà vẫn cập nhật ngưỡng gần tức thì **không cần khởi động lại job Spark**.
 > 2. **Cửa sổ trượt `5m / 1m` (`streaming/rules.py:53–54`):** Gom giao dịch của mỗi ví trong 5 phút trượt mỗi 1 phút giúp bắt trọn cả các đợt `burst`/`smurfing` rải chậm trong vài phút, đồng thời kết hợp `outputMode("update")` nên cảnh báo vẫn phát ngay sau 7–14 giây chứ **không phải đợi hết 5 phút**!
+
+### Nhóm G · Machine Learning trên Spark MLlib (Câu 47–52)
+
+**47. Tại sao đã có 4 luật Rule-Based đạt kết quả tốt rồi mà vẫn cần thêm Spark MLlib?**
+> **Trả lời:** Luật cứng có ưu điểm giải thích được ngay lý do và Precision rất cao (`98.1%`), nhưng có điểm yếu cố hữu là **ranh giới bậc thang**: nếu kẻ gian biết luật `burst` cần `>= 15` giao dịch mà cố tình bắn `13` giao dịch, hoặc `relay` chỉ chuyển tiếp `93%` thay vì `>= 95%`, luật cứng sẽ bỏ lọt (Recall rớt xuống `89.4%` trong bài test có biến thể cận biên). Mô hình **Spark MLlib (`RandomForest`)** học tổ hợp đồng thời 11 đặc trưng hành vi nên bắt trọn cả các biến thể cận biên (Recall `100%`, F1 `95.8%`, AUC-PR `98.1%`). Chạy song song cả hai (Hybrid) giúp vừa giữ độ minh bạch của luật, vừa tăng độ phủ của ML.
+
+**48. Tại sao trong `batch/ml.py` tuyệt đối CẤM đưa cột `source` hay `event_id` vào làm đặc trưng cho mô hình ML?**
+> **Trả lời:** Vì toàn bộ sự kiện gian lận tiêm đều có `source == "injector"` và tiền tố `event_id = "injector:..."`. Nếu đưa `source` vào VectorAssembler, cây quyết định chỉ cần đúng 1 nhánh `if source == "injector" → fraud` là đạt 100% chính xác giả tạo — đây là lỗi **Data Leakage (rò rỉ nhãn)** nghiêm trọng nhất trong thực hành ML. Bộ `FEATURE_COLUMNS` của nhóm chỉ gồm 11 đại lượng hành vi quan sát được và có hẳn unit test `test_no_leakage_columns_in_features()` tự động khóa chặt không cho ai vô tình thêm `source`/`event_id`/`is_injected`.
+
+**49. Tại sao khi chia tập Train/Test (80/20) trong `batch/ml.py` lại băm theo `incident_key` thay vì dùng `df.randomSplit([0.8, 0.2])`?**
+> **Trả lời:** Một vụ `burst` có 20 giao dịch có đặc trưng rất giống nhau. Nếu dùng `randomSplit` ngẫu nhiên từng dòng, 16 giao dịch của vụ `burst` đó sẽ rơi vào tập Train và 4 giao dịch còn lại rơi vào tập Test → mô hình chỉ cần "nhớ mặt" chính vụ việc đó chứ không phải tổng quát hóa sang vụ mới (**Incident Leakage**). Băm theo `coalesce(incident_key, event_id)` bảo đảm toàn bộ 20 giao dịch của 1 vụ việc nằm trọn vẹn ở Train hoặc trọn vẹn ở Test.
+
+**50. Dữ liệu gian lận chỉ chiếm ~2–3.5% (mất cân bằng lớp rất mạnh) thì xử lý thế nào trong Spark MLlib?**
+> **Trả lời:** Nếu huấn luyện trực tiếp không cân bằng, mô hình chỉ cần đoán tất cả là `0` đã đạt 97% Accuracy nhưng Recall = `0%`. Nhóm dùng 3 biện pháp chuẩn: (1) gắn cột trọng số nghịch đảo `class_weight = min(neg / pos, 25.0)` vào `weightCol` của `RandomForestClassifier` và `GBTClassifier`; (2) đánh giá bằng **AUC-PR** (Area Under Precision-Recall Curve) và **Incident-level F1** thay vì Accuracy; (3) cho phép chỉnh ngưỡng xác suất `--ml-threshold 0.65` ở Speed Layer để kiểm soát tỷ lệ FP.
+
+**51. Tại sao `sender_amount_cv` trong `batch/ml.py` phải kiểm tra điều kiện `sender_tx_count >= 2`?**
+> **Trả lời:** Vì độ lệch chuẩn tổng thể `stddev_pop` trên đúng **1 giao dịch duy nhất** luôn bằng `0.0`! Nếu không chặn `count >= 2`, mọi ví chỉ giao dịch 1 lần (rất phổ biến trên Bitcoin thật vì ví HD tạo địa chỉ mới liên tục) đều nhận `CV = 0.0` giống hệt một vụ `smurfing` chia đều tiền, làm mô hình học sai đặc trưng! Khi đặt mặc định `CV = 1.0` cho ví 1 giao dịch, đặc trưng `sender_amount_cv` mới thực sự đo đúng hành vi chia nhỏ lặp lại.
+
+**52. Speed Layer nạp mô hình MLlib do Batch Layer huấn luyện bằng cách nào mà không làm gián đoạn luồng trực tiếp?**
+> **Trả lời:** Hoàn toàn tương tự cơ chế `ThresholdCache`: khi Batch Layer chạy xong mỗi giờ, nó ghi đè `PipelineModel` xuống HDFS `/pigdata/models/fraud_ml`. Bên trong Speed Layer, lớp `ModelCache` (`streaming/job.py`) kiểm tra thời gian bằng `time.monotonic()` mỗi **15 phút (`--model-refresh 900`)** để gọi `PipelineModel.load()` nạp mô hình mới nhất vào Query #5 (`ml`). Nếu hệ thống mới bật lần đầu chưa kịp có model trên HDFS, `ModelCache` trả về `None` và 4 luật Rule-Based vẫn chạy bình thường không hề lỗi.

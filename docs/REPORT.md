@@ -45,8 +45,8 @@ flowchart LR
 | Fraud Injector | Weighted credit scheduler | Sinh 4 mẫu gian lận cân bằng tỷ trọng sự kiện (`ingestion/sources/injector.py`) |
 | Message Queue | Apache Kafka 4.3 (KRaft, không ZooKeeper) | Tách biệt producer/consumer; 3 broker RF=2 ở chế độ HA/K8s |
 | Storage | HDFS 3.4 (Parquet phân vùng `date/hour`) | Kho dữ liệu gốc bất biến, hỗ trợ partition pruning & replay (`batch/hdfs_sink.py`, `batch/replay.py`) |
-| Batch Layer | PySpark 4.3 (`batch/jobs.py`, `batch/run.py`) | Thống kê theo giờ, đánh giá Precision/Recall lịch sử, tối ưu ngưỡng bằng F1 |
-| Speed Layer | PySpark 4.3 Structured Streaming (`streaming/`) | 4 truy vấn có checkpoint riêng, watermark 2 phút, tính live TP/FP/FN |
+| Batch Layer | PySpark 4.3 + Spark MLlib (`batch/jobs.py`, `batch/ml.py`, `batch/run.py`) | Thống kê theo giờ, đánh giá Precision/Recall lịch sử, tối ưu ngưỡng bằng F1 và huấn luyện mô hình MLlib (`RandomForest`/`GBT`) |
+| Speed Layer | PySpark 4.3 Structured Streaming (`streaming/`) | 5 truy vấn có checkpoint riêng (`amount`, `window`, `relay`, `ml`, `traffic`), watermark 2 phút, tính live TP/FP/FN |
 | Serving & UI | Elasticsearch 8.19 + PigData Dashboard + Grafana | 5 index (`alerts`, `metrics`, `realtime_view`, `batch_view`, `thresholds`), UI tối giản (`serving/`) |
 | Deployment | Docker Compose (Dev & HA) + Kubernetes K3s/Operators | Triển khai multi-node, CronJob, PodDisruptionBudget (`deploy/k8s/`) |
 
@@ -90,13 +90,29 @@ flowchart LR
 | `amount` | 231 | 208 | 23 | **90.0%** | 14.2s | 43.8s |
 | **Tổng (`LiveScore`)** | **214 (live)** | **190** | **24** | **88.8%** | **Recall 92.8%** | **F1 90.7%** |
 
-### 4.4. Giao diện Serving & Impeccable Critique (Phase 5)
+### 4.4. Phát hiện Gian lận lai với Spark MLlib (`batch/ml.py` — Rule-Based vs MLlib vs Hybrid)
+- **Kỹ thuật đặc trưng không rò rỉ nhãn (Zero Data Leakage):** Trích xuất **11 đặc trưng hành vi quan sát được** (`log_amount`, `amount_to_threshold_ratio`, `is_trade`, `is_self_transfer`, `sender_tx_count`, `sender_distinct_receivers`, `sender_distinct_times`, `sender_amount_cv` có điều kiện `count >= 2`, `sender_amount_ratio`, `relay_in_ratio`, `relay_gap_s`). **Tuyệt đối không dùng** `source`, `event_id`, `is_injected`, `fraud_pattern`, hay `incident_key`.
+- **Chống rò rỉ giữa train/test & mất cân bằng lớp:** Chia 80/20 theo `incident_key` (mọi giao dịch của 1 vụ việc nằm trọn ở tập train hoặc tập test) và gắn trọng số lớp nghịch đảo `class_weight` cho nhãn hiếm (~3.5%).
+- **Kết quả thực nghiệm trên 25,002 sự kiện (4,987 sự kiện holdout · 47 vụ gian lận gồm cả các biến thể cận biên lách ngưỡng cứng — `docs/benchmarks/ml_results.json`):**
+
+| Bộ phát hiện | Precision | Incident Recall | F1 Score | AUC-ROC | AUC-PR |
+|---|---:|---:|---:|---:|---:|
+| **Rule-Based (4 luật cứng)** | **98.1%** (`1 FP`) | 89.4% (`42/47`) | 93.5% | — | — |
+| **Spark MLlib `RandomForest` (chọn xuất HDFS)** | 92.0% (`12 FP`) | **100.0%** (`47/47`) | **95.8%** | **99.95%** | **98.1%** |
+| **Spark MLlib `GBTClassifier`** | 92.0% (`12 FP`) | **100.0%** (`47/47`) | **95.8%** | **99.96%** | 96.2% |
+| **Hybrid (Rule OR MLlib)** | — | **100.0%** (`47/47`) | — | — | — |
+
+*Top đặc trưng quan trọng nhất của `RandomForest`: `is_self_transfer` (`28.5%`), `amount_to_threshold_ratio` (`27.5%`), `sender_amount_cv` (`14.6%`), `sender_distinct_receivers` (`10.6%`), `log_amount` (`8.7%`), `sender_distinct_times` (`4.1%`). Batch Layer tự xuất `PipelineModel` thắng cuộc xuống HDFS (`/pigdata/models/fraud_ml`) và Speed Layer tự nạp lại mỗi 15 phút (`ModelCache`) chạy song song ở Query thứ 5 (`ml`).*
+
+![Rule-Based vs Spark MLlib Comparison](charts/ml_comparison.png)
+
+### 4.5. Giao diện Serving & Impeccable Critique (Phase 5)
 - Dashboard tự xây dựng ([serving/dashboard.py](file:///Users/iamqazolp/Documents/Projects/pigdata/serving/dashboard.py)) và Grafana auto-provisioned ([deploy/grafana/](file:///Users/iamqazolp/Documents/Projects/pigdata/deploy/grafana/dashboards/pigdata.json)) đọc trực tiếp 5 index Elasticsearch.
 - Kết quả kiểm định giao diện bằng `impeccable detect`: **0 anti-patterns, 0 advisories** ở cả desktop (`1440×900`) và mobile (`390×844`), **0px horizontal overflow** (chi tiết tại [docs/IMPECCABLE_CRITIQUE.md](file:///Users/iamqazolp/Documents/Projects/pigdata/docs/IMPECCABLE_CRITIQUE.md)).
 
 ![PigData Fraud Monitor Dashboard](charts/dashboard_desktop.png)
 
-### 4.5. Khả năng Mở rộng & Chịu lỗi (Phase 7 — Thực đo từ `scripts/benchmark_phase7.py`)
+### 4.6. Khả năng Mở rộng & Chịu lỗi (Phase 7 — Thực đo từ `scripts/benchmark_phase7.py`)
 
 **Mở rộng song song (40,000 sự kiện — 172 cảnh báo nhất quán ở mọi cấu hình):**
 

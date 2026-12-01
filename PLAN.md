@@ -25,8 +25,8 @@ flowchart LR
 | Sources | Binance / Blockchain WebSocket | Real events (98%) |
 | Fraud Injector | Python producer | Labeled fraud samples (2%) |
 | Message queue | Kafka | Decouple producers from analytics |
-| Speed layer | Spark Structured Streaming | Real-time rule detection |
-| Batch layer | Spark on HDFS Parquet | Periodic stats, threshold tuning |
+| Speed layer | Spark Structured Streaming | Real-time rule + MLlib detection |
+| Batch layer | Spark on HDFS Parquet | Periodic stats, threshold tuning, MLlib training |
 | Serving | Elasticsearch | Real-time view + batch view |
 | Dashboard | Kibana / Grafana | Monitoring and alerts |
 | Platform | K3s / Minikube | Multi-node deployment |
@@ -77,11 +77,12 @@ flowchart LR
   - Alert rate per fraud pattern
   - Precision / recall of rules on historical data
   - Recompute thresholds (e.g. 99th percentile of amount per symbol)
-- [x] Write batch view to Elasticsearch; publish thresholds for the speed layer (`batch_view`, `thresholds` indices)
+  - Train leak-free Spark MLlib classifiers (`RandomForestClassifier` & `GBTClassifier`, 11 behavioral features, `batch/ml.py`), save winning `PipelineModel` to HDFS `/pigdata/models/fraud_ml`, and publish Rule vs ML vs Hybrid comparison (`kind="ml_eval"`) to ES `batch_view`
+- [x] Write batch view to Elasticsearch; publish thresholds & ML model for the speed layer (`batch_view`, `thresholds`, HDFS model)
 
 ### Phase 4: Speed layer (weeks 3–4)
-- [x] Spark Structured Streaming consumer from Kafka with checkpointing (`streaming/job.py`)
-- [x] Rules (`streaming/rules.py`, shared with the batch layer):
+- [x] Spark Structured Streaming consumer from Kafka with checkpointing (`streaming/job.py` — 5 parallel checkpointed queries: `amount`, `window`, `relay`, `ml`, `traffic`)
+- [x] Rules (`streaming/rules.py`, shared with the batch layer) + live Spark MLlib scoring (`ModelCache` reloading HDFS model every 15m):
   - Amount / volume above threshold
   - Per-address frequency burst in a 3–5 min sliding window (with watermark)
   - Split / rapid relay detection across addresses
