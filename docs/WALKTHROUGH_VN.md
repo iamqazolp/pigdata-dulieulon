@@ -197,6 +197,28 @@ flowchart LR
 3. **Nhánh Speed Layer (Hybrid Rule + MLlib):** Chạy **5 Spark Structured Streaming queries song song** (`amount`, `window`, `relay`, `ml`, `traffic` — mỗi query có checkpoint HDFS riêng, watermark 2 phút), tự nạp lại ngưỡng F1 từ ES mỗi **5 phút** (`ThresholdCache`) và nạp lại mô hình MLlib từ HDFS mỗi **15 phút** (`ModelCache`), tính trực tuyến `Precision / Recall / F1` (`LiveScore`).
 4. **Tầng Serving & Hạ tầng:** Toàn bộ cảnh báo, chỉ số, góc nhìn realtime/batch, kết quả ML và ngưỡng được phục vụ qua **5 index Elasticsearch**, hiển thị trên **PigData Dashboard tối giản** (`:3000`) cùng **Grafana auto-provisioned** (`:3001`); toàn cụm triển khai được trên cả **Docker Compose Dev/HA** và **Kubernetes (K3s + Operators)**.
 
+#### Giải thích kỹ từng khối & từng mũi tên trên Sơ đồ Kiến trúc
+
+**1) Tại sao phải tách 2 nhánh Lambda (Speed + Batch) thay vì 1 nhánh duy nhất?**
+- **Nếu CHỈ có Speed Layer:** Báo động nhanh (~7–14s), nhưng không có kho dữ liệu lịch sử → ngưỡng tiền phải đặt cố định (gây bão 1,156 báo động giả ở `p99.5`), không thể huấn luyện lại AI MLlib, và khi sửa luật không có dữ liệu cũ để chạy lại.
+- **Nếu CHỈ có Batch Layer:** Tính toán cực chuẩn trên toàn bộ lịch sử 24h và huấn luyện AI tốt, nhưng phải chờ 1 giờ mới biết có gian lận — quá muộn để chặn giao dịch tài chính.
+- **Ghép 2 nhánh + 2 vòng phản hồi kín:** Nhánh Speed lo **tốc độ** (~7–14s), nhánh Batch lo **độ chuẩn & tự học** (ngưỡng F1 + mô hình MLlib), rồi tự động truyền ngược về nâng cấp nhánh Speed (mỗi 5 phút cho ngưỡng và mỗi 15 phút cho mô hình AI).
+
+**2) Giải phẫu 6 khối trên sơ đồ — Nhận gì · Làm gì · Nhả gì · Nếu bỏ đi thì chuyện gì xảy ra?**
+| Khối | Nhận vào | Xử lý bên trong | Nhả ra | Nếu bỏ khối này đi? |
+| --- | --- | --- | --- | --- |
+| **01 · Ingestion** | 3 nguồn khác hẳn nhau (Binance WS, Bitcoin UTXO, Injector/PaySim) | Chuẩn hóa về chung 1 khuôn JSON 10 trường, tự reconnect khi rớt mạng | Chuỗi JSON đồng nhất vào Kafka | Phía sau phải tự nối 4 nguồn, rối code và rớt mạng là gãy cả hệ thống |
+| **02 · Kafka** | Dòng JSON 10 trường liên tục | Ghi log bền vững theo thứ tự, chia 3–6 làn Partition (cân tải 33%/làn) | Cho phép Speed & HDFS cầm con trỏ Offset riêng đọc độc lập 100% tin | Spark khởi động lại 10s là mất trắng tin; tải tăng 8× sẽ sập thẳng Spark |
+| **03 · Decode & Enrich** | Byte JSON thô từ Kafka | Giải mã chặt 10 kiểu, lọc tin hỏng, đổi `event_time` UTC, suy `asset` & `incident_key` | DataFrame sạch 13 cột cho cả 2 nhánh | 1 gói tin lỗi hoặc tràn int32 làm crash cả luồng Spark; lệch tên tài sản giữa 2 nhánh |
+| **04 · HDFS & Batch + MLlib** | 100% sự kiện giải mã (30s/file Parquet) | Lưu kho bất biến theo `date/hour`; mỗi 1h thống kê, F1-tuning ngưỡng và train RandomForest/GBT | Báo cáo `batch_view`, ngưỡng `thresholds` (ES), mô hình AI (HDFS) | Mù lịch sử, không tự chỉnh ngưỡng khi giá coin biến động, không có AI & Replay |
+| **05 · Speed Layer** | Dòng Kafka + ngưỡng F1 (5m) + mô hình AI (15m) | Chạy song song 5 Spark Streaming queries (4 luật cứng + chấm điểm MLlib + LiveScore) mỗi 10s | Cảnh báo & chỉ số hiệu năng đẩy Bulk upsert sang ES sau ~7–14s | Phải chờ hết 1 giờ mới phát hiện gian lận — mất tính thời gian thực |
+| **06 · Serving (ES + UI)** | Kết quả từ cả Speed (tức thời) lẫn Batch (lịch sử) | Đánh chỉ mục 5 Index (`keyword` Doc Values) gom nhóm triệu dòng trong vài ms, chống trùng `_id` | API Dashboard (`:3000`) & Grafana (`:3001`) | Không thể bấm lọc cảnh báo trực tiếp trên HDFS Parquet (tốn 3–10s mỗi cú click) |
+
+**3) Tại sao phải dùng tới 3 kho dữ liệu riêng (Kafka · HDFS · Elasticsearch) thay vì 1 CSDL MySQL?**
+- **Kafka (Băng chuyền ngắn hạn):** Tối ưu ghi nối đuôi hàng chục nghìn tin/giây và cho nhiều bộ đọc chạy song song theo Offset — MySQL sẽ bị khóa bảng và nghẽn ngay.
+- **HDFS + Parquet (Nhà kho gốc dài hạn, bất biến):** Lưu theo cột + nén Snappy siêu gọn, quét hàng triệu dòng để F1-tuning và train Spark MLlib cực nhanh — làm việc này trên MySQL sẽ làm tê liệt CSDL chính.
+- **Elasticsearch (Sổ tra cứu tốc độ web):** Chỉ mục đảo ngược + cột Doc Values giúp Dashboard bấm lọc cảnh báo theo luật/ML và tính KPI trong vài mili-giây — đọc thẳng từ HDFS mất hàng giây không thể làm UI realtime.
+
 ---
 
 ### 1.2. Kiến trúc Nội bộ Hệ thống: Ai Chạy Ở Đâu, Nói Chuyện Qua Gì?
@@ -726,7 +748,7 @@ Mỗi giờ (`--hours 24 --every 3600` ở Docker, hoặc `CronJob "0 * * * *"` 
 
 ---
 
-### 3.7. Thực nghiệm Mở rộng, Chịu lỗi & 62 Automated Tests (`scripts/`, `tests/`)
+### 3.7. Thực nghiệm Mở rộng, Chịu lỗi & 66 Automated Tests (`scripts/`, `tests/`)
 
 #### A. Giải thích bộ Benchmark Phase 7 (`scripts/benchmark_phase7.py`)
 1. **Thí nghiệm 1 — Parallelism Scaling (cố định 40,000 sự kiện, thay đổi số core & partition):**
