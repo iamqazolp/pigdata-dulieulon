@@ -669,9 +669,27 @@ docker compose up -d --build
 | Benchmark Crash-Recovery (Checkpoint) | `12,000` in = `12,000` out (`4k` trước crash + `8k` lúc tắt): **`0 lost · 0 dup · 21/21 alerts · 2.47s`** |
 | Test Suite tự động | **`62 / 62 passed`** trên PySpark 4.3.0 |
 
+### 4.4. Giải mã Toàn bộ Mốc Thời gian trên Slide (Tránh nhầm `5m` thành `5ms`)
+
+> **Bài học xương máu khi thuyết trình:** Trên `progress_slides.html` (Slide 2: `reload thresholds (5m)`, Slide 9: `update · 5m / 1m`), ký hiệu **`5m` là 5 phút (`5 minutes = 300 giây`), KHÔNG phải `5ms` (5 mili-giây)**! Toàn hệ thống không có bất kỳ thông số nào là `5ms`. Dưới đây là toàn bộ 10 mốc thời gian thật trong mã nguồn để trả lời không bao giờ lộn đơn vị:
+
+| Mốc thời gian | Đơn vị thật | Nằm ở đâu trong code | Ý nghĩa & Lý do chọn đúng con số này |
+|---|---|---|---|
+| `0 ms` (`t = +0ms`) | Mili-giây | `ingestion/sources/injector.py:143` | Toàn bộ 8–12 giao dịch `smurfing` phát tại **cùng 1 mili-giây** (`now_ms`) để giả lập chia nhỏ tức thời |
+| `20 ms` | Mili-giây | `ingestion/producer.py:52` | `linger_ms=20`: Kafka producer gom tin 20ms thành 1 batch TCP giảm tải mạng mà chỉ thêm 0.02s trễ |
+| `50–300 ms` | Mili-giây | `ingestion/sources/injector.py:117` | Khoảng giãn cách `Δt` giữa 2 giao dịch liên tiếp trong 1 vụ **`burst`** (15–25 giao dịch trong 1–6 giây) |
+| `200–800 ms` | Mili-giây | `ingestion/sources/injector.py:166` | Thời gian chuyển tiếp mỗi chặng trong chuỗi rửa tiền **`rapid_relay`** (4–6 chặng) |
+| `10 s` | Giây | `streaming/job.py:38` | Chu kỳ micro-batch (`--trigger "10 seconds"`) của Speed Layer → tạo ra độ trễ trung vị `p50 = 7.1–14.2s` |
+| `30 s` | Giây | `batch/hdfs_sink.py:26` | Chu kỳ ghi HDFS Parquet (`--trigger "30 seconds"`) để gom hàng nghìn bản ghi/file, tránh bài toán Small Files |
+| `60 s` | Giây | `streaming/rules.py:59, 192` | `relay_max_gap_s=60`: cửa sổ tối đa để ghép 2 giao dịch nối tiếp `A → B → C` trong stream-stream self-join |
+| `1 min` (`1m`) | Phút | `streaming/rules.py:54` | Bước trượt (`slide = "1 minute"`) của cửa sổ `burst`/`smurfing` |
+| `2 min` (`2m`) | Phút | `streaming/job.py:39` | Watermark (`--watermark "2 minutes"`): chấp nhận sự kiện trễ tới 2 phút rồi dọn RAM State Store |
+| **`5 min` (`5m = 300s`)** | **Phút** | `streaming/job.py:40` & `rules.py:53` | Dùng ở **2 nơi**: (1) `ThresholdCache` nạp lại ngưỡng từ ES mỗi **300 giây** (`12` request/giờ thay vì spam ES mỗi 10s, trong khi Batch chạy 1h/lần); (2) độ rộng cửa sổ trượt **`5 minutes`** của `burst` và `smurfing` |
+| `1 hour` (`3600s`) | Giờ | `batch/run.py:32` & `jobs.yaml:85` | Chu kỳ chạy Batch Layer (`--every 3600` / CronJob `0 * * * *`) trên lát cắt 24 giờ gần nhất |
+
 ---
 
-## Phần 5 · Ngân hàng 45 Câu hỏi "Chống Sấy"
+## Phần 5 · Ngân hàng 46 Câu hỏi "Chống Sấy"
 
 *(Mỗi câu trình bày rõ **ý đồ câu hỏi** + **câu trả lời ngắn gọn, trúng trọng tâm**.)*
 
@@ -852,3 +870,8 @@ docker compose up -d --build
 > 3. Bổ sung **Schema Registry (Avro/Protobuf)** thay JSON để giảm 40–60% băng thông Kafka và quản lý tiến hóa schema.
 > 4. Gắn thêm **Online ML Scoring** (ví dụ mô hình GBDT/Autoencoder huấn luyện trên Batch Layer, xuất ONNX/Spark MLlib rồi chạy song song như Query thứ 5 trong Speed Layer).
 > 5. Bật bảo mật đầy đủ: Kafka SASL/TLS, Elasticsearch X-Pack TLS/RBAC, và hệ thống cảnh báo đẩy (Slack/PagerDuty/Webhook) nối từ index `alerts`.
+
+**46. Trên slide ghi `5m` (nhiều khi đọc nhầm thành `5ms`) là gì? Tại sao lại chọn 5 phút để nạp ngưỡng và làm cửa sổ trượt?**
+> **Trả lời:** Trước hết cần đính chính rõ đơn vị: trên slide là **`5m` = 5 phút (`5 minutes = 300 giây`), không phải `5ms` (5 mili-giây)**; trong toàn bộ code không có tham số nào là `5ms` (các mốc mili-giây thật chỉ là `linger_ms=20` của Kafka, `Δt=50–300ms` của `burst`, và `200–800ms` của `rapid_relay`). Con số **5 phút (`5m`)** xuất hiện ở 2 chỗ hoàn toàn có lý do kỹ thuật:
+> 1. **`ThresholdCache` reload ngưỡng mỗi `300s` (`streaming/job.py:40`):** Vì Batch Layer chỉ chạy lại 1 giờ/lần (`3600s`), nếu Speed Layer gọi Elasticsearch ở mỗi micro-batch 10 giây sẽ gây 360 truy vấn thừa/giờ; còn nếu cache hẳn 1 giờ thì ngưỡng mới sẽ bị trễ quá lâu mới có hiệu lực. Chu kỳ **5 phút** chỉ tốn 12 request cực nhẹ/giờ mà vẫn cập nhật ngưỡng gần tức thì **không cần khởi động lại job Spark**.
+> 2. **Cửa sổ trượt `5m / 1m` (`streaming/rules.py:53–54`):** Gom giao dịch của mỗi ví trong 5 phút trượt mỗi 1 phút giúp bắt trọn cả các đợt `burst`/`smurfing` rải chậm trong vài phút, đồng thời kết hợp `outputMode("update")` nên cảnh báo vẫn phát ngay sau 7–14 giây chứ **không phải đợi hết 5 phút**!
