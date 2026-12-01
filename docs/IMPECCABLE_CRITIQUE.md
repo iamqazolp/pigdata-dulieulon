@@ -38,4 +38,18 @@
 | `impeccable detect` (Desktop) | `http://127.0.0.1:13002` · `1440×900` | **Exit 0 · 0 anti-patterns · 0 advisories** |
 | `impeccable detect` (Mobile) | `http://127.0.0.1:13002` · `390×844` | **Exit 0 · 0 anti-patterns · 0 advisories** |
 | Horizontal Overflow Check | `390×844` (Playwright DOM check) | **`False` (0px overflow)** |
-| Visual Inspection | `docs/charts/dashboard_desktop.png` | Balanced rows, crisp tabular numbers, zero clipping |
+| Visual Inspection | `docs/charts/dashboard_*.png` | Balanced rows, crisp tabular numbers, zero clipping |
+
+## 3. Dashboard Screenshots
+
+### Desktop — Overview & Throughput (`1440×900`)
+![Dashboard Desktop Overview](charts/dashboard_desktop.png)
+
+### Desktop — Live Accuracy: Precision & Recall (`1440×900`)
+![Dashboard Accuracy View](charts/dashboard_accuracy.png)
+
+### Desktop — Rule Filter (`Amount`) (`1440×900`)
+![Dashboard Filtered View](charts/dashboard_filtered.png)
+
+### Mobile — Responsive Portrait (`390×844`)
+![Dashboard Mobile View](charts/dashboard_mobile.png)
