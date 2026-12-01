@@ -1,0 +1,92 @@
+{
+  "generated_at": 1796142473553,
+  "load_scaling": [
+    {
+      "multiplier": 1,
+      "events": 10000,
+      "alerts": 49,
+      "elapsed_s": 2.009,
+      "throughput_ev_s": 4978.3,
+      "latency_ms_per_10k": 2008.7
+    },
+    {
+      "multiplier": 2,
+      "events": 20000,
+      "alerts": 98,
+      "elapsed_s": 1.709,
+      "throughput_ev_s": 11702.3,
+      "latency_ms_per_10k": 854.5
+    },
+    {
+      "multiplier": 4,
+      "events": 40000,
+      "alerts": 196,
+      "elapsed_s": 2.456,
+      "throughput_ev_s": 16284.5,
+      "latency_ms_per_10k": 614.1
+    },
+    {
+      "multiplier": 8,
+      "events": 80000,
+      "alerts": 392,
+      "elapsed_s": 2.489,
+      "throughput_ev_s": 32135.0,
+      "latency_ms_per_10k": 311.2
+    }
+  ],
+  "parallelism_scaling": [
+    {
+      "label": "1 core \u00b7 3 part",
+      "cores": 1,
+      "partitions": 3,
+      "events": 40000,
+      "alerts": 172,
+      "elapsed_s": 4.013,
+      "throughput_ev_s": 9967.1,
+      "speedup": 1.0
+    },
+    {
+      "label": "2 cores \u00b7 3 part",
+      "cores": 2,
+      "partitions": 3,
+      "events": 40000,
+      "alerts": 172,
+      "elapsed_s": 2.558,
+      "throughput_ev_s": 15639.5,
+      "speedup": 1.57
+    },
+    {
+      "label": "4 cores \u00b7 6 part",
+      "cores": 4,
+      "partitions": 6,
+      "events": 40000,
+      "alerts": 172,
+      "elapsed_s": 1.944,
+      "throughput_ev_s": 20576.0,
+      "speedup": 2.06
+    },
+    {
+      "label": "6 cores \u00b7 6 part",
+      "cores": 6,
+      "partitions": 6,
+      "events": 40000,
+      "alerts": 172,
+      "elapsed_s": 1.483,
+      "throughput_ev_s": 26980.1,
+      "speedup": 2.71
+    }
+  ],
+  "fault_tolerance": {
+    "events_in": 12000,
+    "events_before_crash": 4000,
+    "events_after_recovery": 12000,
+    "unique_events_out": 12000,
+    "lost_events": 0,
+    "duplicate_events": 0,
+    "recovery_time_s": 2.47,
+    "alerts_before_crash": 0,
+    "alerts_after_recovery": 21,
+    "expected_alerts": 21,
+    "zero_data_loss": true
+  }
+}

@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--bootstrap", default=os.environ.get("KAFKA_BOOTSTRAP", "kafka:29092"))
     p.add_argument("--topic", default=TOPIC)
     p.add_argument("--shift-to-now", action="store_true")
+    p.add_argument("--multiplier", type=int, default=1, help="duplicate slice N times with unique ids for load tests")
     return p.parse_args()
 
 
@@ -51,6 +52,13 @@ def main() -> None:
         & (F.col("timestamp") >= args.since)
         & (F.col("timestamp") < args.until)
     )
+    if args.multiplier > 1:
+        copies = spark.range(args.multiplier).withColumnRenamed("id", "_copy")
+        events = (
+            events.crossJoin(F.broadcast(copies))
+            .withColumn("event_id", F.concat(F.col("event_id"), F.lit("-x"), F.col("_copy")))
+            .drop("_copy")
+        )
     if args.shift_to_now:
         last = events.agg(F.max("timestamp")).first()[0]
         if last is None:
