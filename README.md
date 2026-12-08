@@ -190,6 +190,7 @@ pigdata/
   - Open locally: `open docs/walkthrough.html`
 - **Markdown Walkthrough:** [docs/WALKTHROUGH_VN.md](docs/WALKTHROUGH_VN.md)
 - **Final Academic Report PDF (Vietnamese — HUST IT4931, 24 pages):** [docs/Bao_cao_IT4931_PigData.pdf](docs/Bao_cao_IT4931_PigData.pdf)
+- **Final Academic Report Word (Vietnamese — HUST IT4931, 28 pages, monochrome black-and-white):** [docs/Bao_cao_IT4931_PigData.docx](docs/Bao_cao_IT4931_PigData.docx)
 - **Technical Report (Markdown):** [docs/REPORT.md](docs/REPORT.md)
 - **Demo Runbook:** [docs/DEMO.md](docs/DEMO.md)
 - **UI Audit Log:** [docs/IMPECCABLE_CRITIQUE.md](docs/IMPECCABLE_CRITIQUE.md)
