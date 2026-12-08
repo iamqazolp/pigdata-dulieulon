@@ -189,6 +189,7 @@ pigdata/
   - Plain-Vietnamese 2-minute overview, searchable **74-term glossary** with click-to-explain popovers across the entire page, **Data & Dataflow** deep dive, **block-by-block & arrow-by-arrow Architecture breakdown**, **4-rule numerical walkthrough**, **Spark MLlib**, **Technology Trade-offs & Limitations**, **10-point 20/80 cheat sheet**, and **52 searchable defense Q&As**.
   - Open locally: `open docs/walkthrough.html`
 - **Markdown Walkthrough:** [docs/WALKTHROUGH_VN.md](docs/WALKTHROUGH_VN.md)
-- **Technical Report:** [docs/REPORT.md](docs/REPORT.md)
+- **Final Academic Report PDF (Vietnamese — HUST IT4931, 24 pages):** [docs/Bao_cao_IT4931_PigData.pdf](docs/Bao_cao_IT4931_PigData.pdf)
+- **Technical Report (Markdown):** [docs/REPORT.md](docs/REPORT.md)
 - **Demo Runbook:** [docs/DEMO.md](docs/DEMO.md)
 - **UI Audit Log:** [docs/IMPECCABLE_CRITIQUE.md](docs/IMPECCABLE_CRITIQUE.md)
